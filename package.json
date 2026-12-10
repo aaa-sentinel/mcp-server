@@ -1,0 +1,46 @@
+{
+  "name": "@aaa-sentinel/mcp-server",
+  "version": "0.28.4",
+  "mcpName": "com.aaa-sentinel/mcp-server",
+  "description": "Read-only MCP server for AAA Sentinel: query cloud costs, savings, security posture, AI spend, uptime monitoring, the remediation agent and managed clients from an AI assistant",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "aaa-sentinel-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "keywords": [
+    "mcp",
+    "modelcontextprotocol",
+    "finops",
+    "cost",
+    "monitoring",
+    "uptime",
+    "security",
+    "ai-spend"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://app.aaa-sentinel.com/en/docs#mcp",
+  "bugs": {
+    "url": "https://app.aaa-sentinel.com/contact"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/cli.js",
+    "prepublishOnly": "npm run build",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.0",
+    "zod": "^4.6.7"
+  }
+}

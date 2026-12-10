@@ -1,0 +1,1057 @@
+// ─────────────────────────────────────────────────────────────
+//  Inventario de herramientas — decisión de diseño
+//
+//  Todas de sólo lectura. Un servidor MCP que exponga escritura —aprobar una
+//  acción, lanzar un playbook, apagar una instancia— mete un agente ajeno,
+//  con su propia idea de lo que conviene, dentro del camino de remediación.
+//  Nuestra ventaja de venta es que ejecutamos nosotros; eso no se delega en
+//  esta primera versión. Cada herramienta llama a un endpoint YA publicado
+//  en `docs/api/openapi.yaml` — no se añade superficie nueva, sólo un cliente
+//  nuevo para la que ya existe.
+//
+//  `inputSchema` es JSON Schema (lo que exige el protocolo MCP para
+//  `tools/list`); `argsSchema` es el zod equivalente que valida antes de
+//  llamar a la API. Se mantienen a mano en paralelo — no hay conversor
+//  zod→JSON-Schema en el repo; el test de coherencia comprueba que los dos dicen lo mismo.
+//
+//  Cubre toda la lectura de la API pública salvo `EXCLUDED_READ_ROUTES`, cada una con su
+//  motivo; el test de cobertura falla si se publica una ruta de lectura sin decidir.
+//
+//  Las descripciones y los `description` del esquema van en inglés a
+//  propósito: no son documentación para nosotros, son el texto con el que el
+//  modelo del cliente decide qué herramienta llamar y con qué argumentos.
+// ─────────────────────────────────────────────────────────────
+
+import * as z from 'zod'
+import { apiGet, type McpClientConfig } from './api-client.js'
+
+export interface JsonSchema {
+  type: 'object'
+  properties: Record<string, unknown>
+  required?: string[]
+}
+
+export interface ToolDefinition {
+  name: string
+  description: string
+  inputSchema: JsonSchema
+  argsSchema: z.ZodType<Record<string, unknown>>
+  handler: (args: Record<string, unknown>, config: McpClientConfig) => Promise<unknown>
+}
+
+/** Ata `handler` a la salida de `argsSchema`, para no repetir un `as` en cada herramienta. */
+function defineTool<S extends z.ZodType<Record<string, unknown>>>(def: {
+  name: string
+  description: string
+  inputSchema: JsonSchema
+  argsSchema: S
+  handler: (args: z.infer<S>, config: McpClientConfig) => Promise<unknown>
+}): ToolDefinition {
+  return def as unknown as ToolDefinition
+}
+
+// Capacidades del FinOps Framework (revisión 2026-03); el paquete se publica sin shared, así que la lista se copia y la prueba la contrasta.
+export const FINOPS_CAPABILITIES = ['data_ingestion', 'allocation', 'reporting_analytics', 'anomaly_management', 'planning_estimating', 'forecasting', 'budgeting', 'kpis_benchmarking', 'unit_economics', 'architecting_workload_placement', 'usage_optimization', 'rate_optimization', 'licensing_saas', 'sustainability', 'executive_strategy_alignment', 'finops_practice_operations', 'governance_policy_risk', 'finops_education_enablement', 'invoicing_chargeback', 'finops_assessment', 'automation_tools_services', 'intersecting_disciplines'] as const
+const SAVINGS_TYPES = ['compute', 'storage', 'network', 'database', 'serverless', 'governance'] as const
+// La regla de divisa de /v1 (docs/api/openapi.yaml): el modelo no debe leer como euros un campo que va en dólares.
+const AMOUNTS_NOTE =
+  'Amounts: a field ending in Converted is always in the organization currency (currency.code, approximate) and a field ending in Usd is always USD; quote those, because a bare name such as totalMonthlyCost or savings is USD in some responses and converted in others.'
+// RIA art. 50: el asistente que cita estos textos tiene que poder decir a la persona que los escribió una IA.
+const AI_TEXT_NOTE =
+  'Some text fields are written by an AI model; when you quote or summarize them, tell the user they are AI-generated and may contain mistakes.'
+const AI_SOURCE_NOTE =
+  'Here aiSource says who wrote aiExecutiveSummary, aiNarrative and aiTopActionItems: ai is AI-generated, template is a fixed template filled with scan data without AI (AI explanations are off for the organization, or the model did not answer or its answer was not valid), null is unknown (older scans).'
+// Mismos valores que acepta `GET /v1/security/findings?source=`.
+const SECURITY_SOURCES = ['own', 'corroborated', 'securityhub', 'guardduty', 'defender', 'scc'] as const
+// Mismos valores que acepta `GET /v1/security/findings?category=` (`SECURITY_RULE_CATEGORIES` de shared).
+const SECURITY_CATEGORIES = ['security_network', 'security_exposure', 'security_encryption', 'security_iam', 'security_logging', 'security_secrets', 'security_patching', 'security_backup', 'security_resilience'] as const
+// Los estados de una acción del agente (`services/agent/src/types.ts`, `ACTION_STATUSES`).
+const AGENT_STATUSES = ['proposed', 'pending_approval', 'pending_second_approval', 'approved', 'executing', 'completed', 'failed', 'cancelled', 'expired'] as const
+// El nombre de entorno que acepta `/v1/environments/{env}` (`normalizeLeaseEnv` de shared): el paquete se publica sin shared.
+const LEASE_ENV_PATTERN = '^[a-z0-9][a-z0-9._-]{0,62}$'
+const LEASE_ENV_RE = new RegExp(LEASE_ENV_PATTERN)
+const BillingPeriod = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM')
+
+const ACCOUNT_ID = { type: 'string', description: 'Account identifier, as returned by list_accounts.' }
+const CLIENT_ID = { type: 'string', description: 'Managed client identifier, as returned by list_clients.' }
+const MONITOR_ID = { type: 'string', description: 'Monitor identifier, as returned by list_monitors.' }
+const SERVICE_ID = { type: 'string', description: 'Service identifier, as returned by list_monitoring_services.' }
+const METRIC_ID = { type: 'string', description: 'Business metric identifier, as returned by list_business_metrics.' }
+const BILLING_PERIOD = { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', description: 'Month, as YYYY-MM.' }
+const CURSOR = { type: 'string', description: 'The cursor returned by the previous page (optional).' }
+const AGENT_STATUS = {
+  type: 'string',
+  enum: [...AGENT_STATUSES],
+  description: 'Filter by status (optional). "pending_approval" also includes "pending_second_approval": both wait for a human.',
+}
+
+function objectWith(properties: Record<string, unknown>, required?: string[]): JsonSchema {
+  return { type: 'object', properties, ...(required ? { required } : {}) }
+}
+
+// La query solo lleva texto: un número que no se pasa se queda fuera.
+const asText = (value: number | undefined): string | undefined => (value === undefined ? undefined : String(value))
+
+export const TOOLS: ToolDefinition[] = [
+  defineTool({
+    name: 'list_accounts',
+    description:
+      'List the cloud accounts (AWS, Azure, GCP) connected by the authenticated customer, with their provider and connection status. Start here to obtain an accountId for the other tools. Requires the accounts:read scope.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/accounts', undefined, config),
+  }),
+  defineTool({
+    name: 'list_scans',
+    description:
+      `List the most recent cost scans (up to 20) of a cloud account, each with its monthly cost and potential savings. Here totalMonthlyCost, totalPotentialSavings and costBreakdownByService are USD; totalMonthlyCostConverted, totalPotentialSavingsConverted and costBreakdownByServiceConverted are the same amounts in the organization currency, converted at today's rate even for old scans. ${AI_TEXT_NOTE} ${AI_SOURCE_NOTE} ${AMOUNTS_NOTE} Requires the scans:read scope.`,
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Account identifier, as returned by list_accounts.' } },
+      required: ['accountId'],
+    },
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) =>
+      apiGet(`/v1/accounts/${encodeURIComponent(accountId)}/scans`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_scan',
+    description: `Get the full detail of a single scan by its id. Bare amounts of the scan (totalMonthlyCost, previousCost, the pricingAnalysis figures such as totalSavingsMonthly or savings1yr) are USD with a Converted sibling in the organization currency (totalMonthlyCostConverted, totalSavingsMonthlyConverted...); listPricesApplied[].usd is USD only. ${AI_TEXT_NOTE} ${AI_SOURCE_NOTE} ${AMOUNTS_NOTE} Requires the scans:read scope.`,
+    inputSchema: {
+      type: 'object',
+      properties: { scanId: { type: 'string', description: 'Scan identifier, as returned by list_scans.' } },
+      required: ['scanId'],
+    },
+    argsSchema: z.object({ scanId: z.string().min(1) }),
+    handler: async ({ scanId }, config) => apiGet(`/v1/scans/${encodeURIComponent(scanId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_findings',
+    description:
+      `List the waste and risk findings of a scan, each with its severity and estimated monthly saving. This is the tool that answers "where is the money going". estimatedMonthlySavingsUsd is USD; estimatedMonthlySavings and estimatedMonthlySavingsConverted are the same amount in the organization currency. ${AMOUNTS_NOTE} Each finding carries finops: the FinOps Framework capability and phase (inform, optimize, operate) of its rule, or null. Requires the findings:read scope.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scanId: { type: 'string', description: 'Scan identifier, as returned by list_scans.' },
+        includeSuppressed: {
+          type: 'boolean',
+          description: 'Include findings marked as ignored or false positive. Defaults to false.',
+        },
+        capability: {
+          type: 'string',
+          enum: [...FINOPS_CAPABILITIES],
+          description: 'Only findings of this FinOps Framework capability, e.g. usage_optimization (optional).',
+        },
+      },
+      required: ['scanId'],
+    },
+    argsSchema: z.object({ scanId: z.string().min(1), includeSuppressed: z.boolean().optional(), capability: z.enum(FINOPS_CAPABILITIES).optional() }),
+    handler: async ({ scanId, includeSuppressed, capability }, config) =>
+      apiGet(`/v1/scans/${encodeURIComponent(scanId)}/findings`, { includeSuppressed, capability }, config),
+  }),
+  defineTool({
+    name: 'list_finops_kpis',
+    description:
+      'List the FinOps KPIs whose formula the FinOps Foundation publishes (allocated and unallocated spend, allocation metadata coverage, unallocatable cost, deployments without allocation metadata, Savings Plans coverage, commitment utilization and waste, effective savings rate option 2, forecast variance and drift) for the last 12 closed months, each with its latest value, its series and, when the Foundation publishes sample goals, the Crawl/Walk/Run level. Values are percentages; numeratorUsd and denominatorUsd are USD and numerator and denominator the same amounts in the organization currency, except for the KPIs with unit count (deployments), whose latest has numeratorCount and denominatorCount in resources; value is null when there is no data, never 0. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Restrict the KPIs to one account (optional).' } },
+    },
+    argsSchema: z.object({ accountId: z.string().min(1).optional() }),
+    handler: async ({ accountId }, config) => apiGet('/v1/finops/kpis', { accountId }, config),
+  }),
+  defineTool({
+    name: 'list_focus_exports',
+    description:
+      'List the FOCUS 1.2 exports of the organization still kept for download (deleted 3 to 4 days after the request), with the status of each account or AI connection (pending, ok, partial when limits cut the month, error with its code), plus the export schema: the 57 FOCUS 1.2 columns and the custom x_ columns with their data type. It does not return download links: an export is requested and downloaded in the console, or through the public API with the reports:export scope. Requires the reports:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/focus/exports', undefined, config),
+  }),
+  defineTool({
+    name: 'get_reports_summary',
+    description:
+      `Get an aggregated summary of monthly cost, potential savings, accounts scanned and critical findings, optionally for a single account. totalSavingsUsd is open findings (findingsSavingsUsd) plus what reservations and rightsizing add without counting an instance twice (pricingSavingsUsd), the figure the app shows. ${AMOUNTS_NOTE} Requires the reports:read scope and the Pro plan or above.`,
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Restrict the summary to one account (optional).' } },
+    },
+    argsSchema: z.object({ accountId: z.string().min(1).optional() }),
+    handler: async ({ accountId }, config) => apiGet('/v1/reports/summary', { accountId }, config),
+  }),
+  defineTool({
+    name: 'list_savings',
+    description:
+      `List the detected savings opportunities: the 50 largest, not paginated; count and hasMore say whether there are more, and totalSavingsUsd covers all of them. Without a category, pricingSavingsUsd is what reservations and rightsizing add without counting an instance twice and potentialSavingsUsd is the total potential saving, the figure the app shows. Narrow by account or category to see the rest. ${AMOUNTS_NOTE} Requires the savings:read scope and the Pro plan or above.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accountId: { type: 'string', description: 'Restrict the list to one account (optional).' },
+        type: { type: 'string', enum: [...SAVINGS_TYPES], description: 'Filter by savings category (optional).' },
+      },
+    },
+    argsSchema: z.object({
+      accountId: z.string().min(1).optional(),
+      type: z.enum(SAVINGS_TYPES).optional(),
+    }),
+    handler: async ({ accountId, type }, config) => apiGet('/v1/savings', { accountId, type }, config),
+  }),
+  defineTool({
+    name: 'get_chargeback',
+    description:
+      'Break down cost and savings by tag, account and service — the report an MSP uses to justify its invoice. With view "team" it splits the billed cost of a closed month (FOCUS, AWS and Azure) by owning team instead: each team with its cost by origin (real team tag, manual rule, repository source), the unassigned part and the total they add up to, in the organization currency ("approximate" is true), why an account is left out (no_focus, gcp, team_not_allocated, no_conversion) and "partial" when its FOCUS report for that month is incomplete; the team "__overflow__" groups the smallest teams. Amounts: in the default view totalCost, totalSavings, untaggedCost, byService and the cost and savings of byAccount and byTag are USD, each with a ...Converted sibling in the organization currency (currency.code). In view "team", total, unallocated, byOrigin and teams[].cost are already in the currency named by the response "currency" string (the organization currency at the month-close ECB rate, or USD when there was no rate); displayCurrency describes the organization currency. Requires the reports:read scope and the Business plan.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clientId: { type: 'string', description: 'Restrict the breakdown to one managed client (optional).' },
+        view: { type: 'string', enum: ['team'], description: 'Split by owning team from the closed-month bill (optional).' },
+        period: { ...BILLING_PERIOD, description: 'Closed month as YYYY-MM for view "team" (optional; default the last closed month).' },
+      },
+    },
+    argsSchema: z.object({
+      clientId: z.string().min(1).optional(),
+      view: z.enum(['team']).optional(),
+      period: BillingPeriod.optional(),
+    }),
+    handler: async ({ clientId, view, period }, config) => apiGet('/v1/reports/chargeback', { clientId, view, period }, config),
+  }),
+  defineTool({
+    name: 'get_dashboard',
+    description:
+      `Get the aggregated dashboard: connected accounts, monthly cost, detected savings and top findings, optionally for one account. totalMonthlyCost and totalPotentialSavings are USD, with totalMonthlyCostConverted and totalPotentialSavingsConverted in the organization currency; topFindings[].estimatedMonthlySavingsUsd is USD and estimatedMonthlySavingsConverted its converted amount. ${AMOUNTS_NOTE} Requires the dashboard:read scope and the Pro plan or above.`,
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Restrict the dashboard to one account (optional).' } },
+    },
+    argsSchema: z.object({ accountId: z.string().min(1).optional() }),
+    handler: async ({ accountId }, config) => apiGet('/v1/dashboard', { accountId }, config),
+  }),
+  defineTool({
+    name: 'get_cost_forecast',
+    description:
+      `Forecast the spend of a cloud account for the next 3 months from the trend of its closed months. The current month is a month-to-date figure ("partial"): it only enters the trend projected once half of it has passed; months read before closing are flagged "incomplete", and "criteriaChangedIn" says when a cost criterion change left older months out. Historical months with "previousCriteria" true were read with the previous cost criterion: they are listed but do not enter the projection. cost, savings, predictedCost, lowerBound and upperBound are USD; costConverted, savingsConverted, predictedCostConverted, lowerBoundConverted and upperBoundConverted are in the organization currency at the rate of their month. ${AMOUNTS_NOTE} Requires the reports:read scope and the Pro plan or above.`,
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Account identifier, as returned by list_accounts.' } },
+      required: ['accountId'],
+    },
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) =>
+      apiGet(`/v1/reports/forecast/${encodeURIComponent(accountId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_cost_anomalies',
+    description:
+      'List cost anomalies (spikes, sudden drops, new services) with their severity and impact, optionally for one account. Amounts are per day: each anomaly compares the last measured day of spend with the usual spend for that kind of day: the median of the same weekday over the previous 4 weeks or, when those days disagree, of the previous weekdays or weekend days (period is "day"); accounts with fewer than 7 days of history are not judged. A drop is only reported when it lasts two days, and the id stays the same while the episode lasts. previousCost, currentCost, absoluteChange and summary.totalImpact are USD; previousCostConverted, currentCostConverted, absoluteChangeConverted and totalImpactConverted are in the organization currency (currency.code), at the current rate. Requires the reports:read scope and the Business plan.',
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Restrict the list to one account (optional).' } },
+    },
+    argsSchema: z.object({ accountId: z.string().min(1).optional() }),
+    handler: async ({ accountId }, config) => apiGet('/v1/reports/anomalies', { accountId }, config),
+  }),
+  // Seguridad: solo lectura, como el resto. Lanzar un escaneo o activar el add-on (que cobra)
+  // queda en la API y la app, no en un agente ajeno.
+  defineTool({
+    name: 'get_security_overview',
+    description:
+      'Get the security posture of every cloud account: Score (0-100), band, findings by severity and attack chains. Accounts without the risk and compliance add-on come back as access "teaser" with no data. Requires the security:read scope and the Pro plan or above.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/security/overview', undefined, config),
+  }),
+  defineTool({
+    name: 'get_security_score',
+    description:
+      'Get the security Score of the latest security scan of one account, with its coverage (which rules could not be evaluated and which permission was missing). Requires the security:read scope, the Pro plan and the risk and compliance add-on on that account.',
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Account identifier, as returned by list_accounts.' } },
+      required: ['accountId'],
+    },
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) => apiGet('/v1/security/score', { accountId }, config),
+  }),
+  defineTool({
+    name: 'list_security_findings',
+    description:
+      `List the security findings of the latest security scan of one account (up to 500, most severe first), with attack chains and a diff against the previous scan. Use category "security_iam" for the permissions view: effective administrators, unused identities, keys and service accounts, granted permissions that are not used, and assignments to deleted identities. Each finding may carry resourceCost, and the response exposedCost (what the account pays per month in resources with critical or high findings): both are estimates from the latest cost scan of at most 14 days (list price or what the resource was billed), absent when there is no cost data; in each, monthlyUsd is USD and monthly the same amount in the organization currency (currency.code, approximate) at the rate of its costScannedAt, and attributionSummary has exposedMonthlyUsd (USD) and exposedMonthly (organization currency). Each finding may also carry attribution (the Owner, Team and CostCenter tags of its resource; unowned when its tags were read and it has neither Owner nor Team; absent when its tags were not read), and the response attributionSummary (findings and exposed cost by team and by cost center); critical findings without an owner come first among the critical ones. Each open finding may carry cisControls (benchmarkVersion and the ids of the CIS Benchmark controls this finding proves are failing; absent when none). ${AI_TEXT_NOTE} Here explanation (what, why, how, risk, and command when the model gave an exact CLI command or IaC snippet for the fix) is always AI-generated; review command before running it. Requires the security:read scope, the Pro plan and the risk and compliance add-on on that account.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accountId: { type: 'string', description: 'Account identifier, as returned by list_accounts.' },
+        source: {
+          type: 'string',
+          enum: [...SECURITY_SOURCES],
+          description: 'Filter by origin: own rules, corroborated, or a native tool (optional).',
+        },
+        category: {
+          type: 'string',
+          enum: [...SECURITY_CATEGORIES],
+          description: 'Filter by rule category (optional); "security_iam" is the permissions view.',
+        },
+      },
+      required: ['accountId'],
+    },
+    argsSchema: z.object({
+      accountId: z.string().min(1),
+      source: z.enum(SECURITY_SOURCES).optional(),
+      category: z.enum(SECURITY_CATEGORIES).optional(),
+    }),
+    handler: async ({ accountId, source, category }, config) =>
+      apiGet('/v1/security/findings', { accountId, source, category }, config),
+  }),
+  defineTool({
+    name: 'get_security_critical_changes',
+    description:
+      'List the critical configuration changes of the last 7 days in one account (up to 100, newest first), read from CloudTrail in AWS, the activity log in Azure or the Admin Activity audit logs in GCP: public bucket, storage or snapshot, remote admin open to the internet, logging turned off, root use, admin granted. Each comes with who made it and, for rule-backed changes, whether a re-check confirmed the risk. Accounts without the risk and compliance add-on return supported false and an empty list. Requires the security:read scope and the Pro plan or above.',
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Account identifier, as returned by list_accounts.' } },
+      required: ['accountId'],
+    },
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) => apiGet('/v1/security/critical-changes', { accountId }, config),
+  }),
+  defineTool({
+    name: 'list_security_vulnerabilities',
+    description:
+      'List the vulnerabilities (CVEs) that the cloud native scanner already found in one account (Amazon Inspector or ECR basic scanning, Microsoft Defender for Cloud, GCP Artifact Analysis and VM Manager), up to 200, highest priority first. Each one has the cloud severity and an effective severity that rises when the resource is exposed to the internet, has a known exploit or is unused according to a cost rule (low CPU is shown as context only). AAA Sentinel does not scan on its own: tools shows whether each scanner is active, absent or could not be read, truncated whether the cloud has more than the cap, and partial why the list may be incomplete (scanner missing in some regions or resource types listed in uncovered, failed reads, time budget, unreadable entries, expired rows). Amazon Inspector only sees image use on ECS and EKS: when the account has container Lambdas, App Runner services or images not in use there, uncovered.gaps says ecr_images_outside_ecs_eks and those images come last with imageInUse false. An account without the risk and compliance add-on returns access teaser and an empty list, which does not mean it has no vulnerabilities. bySeverity counts the effective severity. Requires the security:read scope and the Pro plan or above.',
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Account identifier, as returned by list_accounts.' } },
+      required: ['accountId'],
+    },
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) => apiGet('/v1/security/vulnerabilities', { accountId }, config),
+  }),
+  defineTool({
+    name: 'get_security_tool_spend',
+    description:
+      "Get what one account pays for the cloud's own security tools (AWS Security Hub, GuardDuty, Inspector, Config, WAF and CloudTrail; Microsoft Defender for Cloud and Azure WAF; GCP Security Command Center and Cloud Armor) this month so far and last month, and what AAA Sentinel does with each one: imports and deduplicates its findings, uses it as a data source, checks it, or does not use it for its diagnosis. Answers whether you pay twice for the same thing: overlap counts own findings the tool also reports (corroborated) and findings only the tool brings (importedOnly; capped means at least). Each tool has current and previous ({ spendUsd, costScannedAt }, null when that month has no real bill) and billing.current/previous carry totalSpendUsd (totalPartial when some tool has no amount). Amounts come from the real bill of the latest cost scan of each month: spendUsd and totalSpendUsd are USD, and their siblings spend and totalSpend are the same amounts in the organization currency (currency.code, approximate) at the rate of costScannedAt; spendUsd 0 means the bill read has no charge for that service, and null means it is not billed separately or its bill name is not confirmed and does not appear. state null means no state is available (no scan, an older scan, or a tool whose state is not read). CloudTrail is the whole service (management and data events together); Azure WAF (azurewaf) and Cloud Armor have no line of their own in the bill. On AWS the payer account sees the whole organization and on GCP the whole billing account (billing.scope). That AAA Sentinel does not use a tool does not mean it can be turned off. Requires the security:read scope, the Pro plan or above and the risk and compliance add-on on the account.",
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Account identifier, as returned by list_accounts.' } },
+      required: ['accountId'],
+    },
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) => apiGet('/v1/security/tools', { accountId }, config),
+  }),
+  defineTool({
+    name: 'get_security_conformance',
+    description:
+      'Get CIS benchmark coverage for one account, or for every account of a managed client (clientId, Business plan). Pass exactly one of accountId or clientId. Requires the security:read scope, plus reports:read when using clientId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accountId: { type: 'string', description: 'Account identifier (use this or clientId).' },
+        clientId: { type: 'string', description: 'Managed client identifier (use this or accountId).' },
+      },
+    },
+    argsSchema: z
+      .object({ accountId: z.string().min(1).optional(), clientId: z.string().min(1).optional() })
+      .refine((a) => Boolean(a.accountId) !== Boolean(a.clientId), {
+        message: 'Pass exactly one of accountId or clientId',
+      }),
+    handler: async ({ accountId, clientId }, config) =>
+      apiGet('/v1/security/conformance', { accountId, clientId }, config),
+  }),
+  defineTool({
+    name: 'get_security_posture_history',
+    description:
+      'Get how the security posture changed over 30, 90 or 365 days (default 90) for one account, or for every account with the risk and compliance add-on of a managed client (clientId, Business plan, up to 20 accounts; omitted counts the rest). Returns points, one per UTC day (the last scan of that day: score, scored/total rules, open findings by severity, events), and summary: from/to (Score of the first and last point), resolved (distinct findings gone in a scan that fully evaluated their rule), opened (new, from rules already fully evaluated before), surfaced (new but not comparable: rule not fully evaluated before, or an external tool), unverified (gone without confirmation), meanFixDays by severity, comparable and notComparableReasons. When comparable is false, do not describe the Score change as the account getting better or worse. Points keep the Score computed each day, without discounting risks accepted later (acceptedRisks). Each point also has exposedCost (monthly spend on resources with critical or high findings, or null without cost data), and the summary has exposedCost (from/to) and comboSavings (monthly spend no longer paid after exposed unused resources were deleted, counted only when the resource stopped existing in a scan that fully evaluated its rules, at the last known amount of each resource). Each point uses the cost scan that was current when that security scan ran; amounts are estimates (list price or what the resource was billed): monthlyUsd is USD and its sibling monthly the same amount in the organization currency (currency.code, approximate) at the rate of its cost scan. Pass exactly one of accountId or clientId. Requires the security:read scope, plus reports:read when using clientId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accountId: { type: 'string', description: 'Account identifier (use this or clientId).' },
+        clientId: { type: 'string', description: 'Managed client identifier (use this or accountId).' },
+        days: { type: 'number', enum: [30, 90, 365], description: 'Period in days (optional, default 90).' },
+      },
+    },
+    argsSchema: z
+      .object({
+        accountId: z.string().min(1).optional(),
+        clientId: z.string().min(1).optional(),
+        days: z.union([z.literal(30), z.literal(90), z.literal(365)]).optional(),
+      })
+      .refine((a) => Boolean(a.accountId) !== Boolean(a.clientId), {
+        message: 'Pass exactly one of accountId or clientId',
+      }),
+    handler: async ({ accountId, clientId, days }, config) =>
+      apiGet('/v1/security/posture-history', { accountId, clientId, days: days === undefined ? undefined : String(days) }, config),
+  }),
+
+  defineTool({
+    name: 'get_security_pillars',
+    description:
+      'Get the pillar review of one account: what the platform checks there, grouped into six Well-Architected pillars (operational_excellence, security, reliability, performance_efficiency, cost_optimization, sustainability), used on all three clouds: AWS and Google Cloud have six pillars, and the Azure framework has five, without sustainability. It is not an official AWS, Microsoft or Google review and does not replace one. Counts only, no score: for each pillar, security (posture rules; null without the risk and compliance add-on or without the security:read scope) and cost (cost rules for the account plan, without the ones the organization turned off), each with total, passing, withFindings and unread (not read or only partly read). Accepted risks do not count as findings. A scan older than 14 days, a capped or cut read, or a scan that does not confirm every rule never marks rules as passing: they count as unread, and securityStatus and costStatus say why (ok, partial, stale, not_scanned, unavailable; security also no_addon, no_permission). Each pillar also has review (rules with open findings, most severe first, with severity, resources, firstSeenAt for posture and savingsUsd for cost) and unreadRules (rules not read and why; empty for a source whose status is not ok). Lead with review when answering what to fix first. performance_efficiency only has the rightsizing rules it shares with cost (sharedWithCost). Every pillar also lists capabilities (what the platform adds without being an account rule) and notChecked (what the pillar asks for and the platform does not check), as stable ids. When describing the result, mention what is not checked: sustainability is not checked at all. Requires the findings:read scope.',
+    inputSchema: objectWith({ accountId: { type: 'string', description: 'Account identifier.' } }, ['accountId']),
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) => apiGet('/v1/security/pillars', { accountId }, config),
+  }),
+
+  // ── Cuestionarios de cumplimiento y evidencias (solo lectura) ─────────────
+  defineTool({
+    name: 'list_compliance_questionnaires',
+    description:
+      'List the organization compliance questionnaires (insurance and vendor templates, ENS, NIS2, ISO 27001, SOC 2, DORA, and customer questionnaires pasted or imported), without their questions: questionnaireId, name, source, templateId, questionCount, status, requester, dueDate and submissions (Business), createdAt and updatedAt. evidenceAvailable is true when some account has the risk and compliance add-on, which is what gives answers platform evidence. Questionnaires are created and answered in the app. Requires the security:read scope, the Pro plan or above and a key that is not limited to some accounts.',
+    inputSchema: objectWith({}),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/security/questionnaires', undefined, config),
+  }),
+  defineTool({
+    name: 'get_compliance_questionnaire',
+    description:
+      'Get one compliance questionnaire with its questions in order: answer, state (empty, draft or approved), origin (person, library or ai), approvedBy/approvedAt, comment, evidenceDocIds (documents of the evidence archive) and evidenceChanged (an approved answer whose platform evidence changed since). Template questions have text null: they are identified by section (the measure code of the templateId framework, for example ENS op.ext.1) and bankQuestionId (the platform check), and textOverride is the team wording if any. evidenceByCheck gives, once per check, what the scans of the accounts with the add-on say or a platform fact. A measure is asked check by check only when the platform answers all its checks; otherwise it is asked as the measure (bankQuestionId null) and measureChecks lists, per measure code, the checks (scan or platform facts) that back it, with their data in evidenceByCheck; the answer still comes from the team. Questionnaires created earlier may still have one question per check, linked through bankQuestionId. A draft with libraryFrom comes from an answer approved for an equivalent measure of another framework; one with similarTo, from the approved answer of a similar question. Never present a draft as an approved answer, and say that a draft with origin ai was written by AI and may contain mistakes. A questionnaire with hundreds of questions can return several megabytes, so call it for one questionnaire at a time. Requires the security:read scope and the Pro plan or above.',
+    inputSchema: objectWith(
+      { questionnaireId: { type: 'string', description: 'Questionnaire identifier, as returned by list_compliance_questionnaires.' } },
+      ['questionnaireId'],
+    ),
+    argsSchema: z.object({ questionnaireId: z.string().min(1) }),
+    handler: async ({ questionnaireId }, config) =>
+      apiGet(`/v1/security/questionnaires/${encodeURIComponent(questionnaireId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_questionnaire_answer_library',
+    description:
+      'List the organization library of approved questionnaire answers, which fills the same question as a draft in later questionnaires. libraryKey says what is recognised: bank:<check> (a platform check), measure:<framework>:<measure>[:<ENS level>] (a framework measure asked as the measure: without a check, or with something the platform does not answer by itself) or text:<hash> (the question text); a |<format> suffix separates closed answers (yes/no, list). Each entry has questionText (null for template questions), answer, format, comment, evidenceDocIds, approvedAt and approvedBy. Requires the security:read scope and the Pro plan or above.',
+    inputSchema: objectWith({}),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/security/questionnaires/library', undefined, config),
+  }),
+  defineTool({
+    name: 'list_evidence_documents',
+    description:
+      'List the evidence archive that backs questionnaire answers (policies, certificates, reports): docId, name, kind, size, description, ownerUserId, expiresAt (date, null if it never expires), status (uploading, scanning, clean, unscanned when the malware scan could not read it, infected when it was deleted), sha256, uploadedAt and uploadedBy, plus usage (bytes and documents used, plan space and maximum file size). Only metadata: documents are uploaded and downloaded in the app. Requires the security:read scope and the Pro plan or above.',
+    inputSchema: objectWith({}),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/security/evidence', undefined, config),
+  }),
+
+  // ── Cuentas y costes ───────────────────────────────────────
+  defineTool({
+    name: 'get_account',
+    description:
+      'Get one connected cloud account: provider, connection status, enabled modules (cost, security, monitoring) and managed client. Requires the accounts:read scope.',
+    inputSchema: objectWith({ accountId: ACCOUNT_ID }, ['accountId']),
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) => apiGet(`/v1/accounts/${encodeURIComponent(accountId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_account_monthly_costs',
+    description:
+      'Get the monthly cost of one cloud account for the last 6 months (from the latest completed scan of each month). The current month is a month-to-date figure ("partial", with "coverage" and, once half of it has passed, "projectedCost"). cost, breakdown and projectedCost are USD; costConverted, breakdownConverted and projectedCostConverted are in the organization currency (currency.code, approximate), each month at its own month-end rate (null when there is none). Requires the accounts:read scope.',
+    inputSchema: objectWith({ accountId: ACCOUNT_ID }, ['accountId']),
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) =>
+      apiGet(`/v1/accounts/${encodeURIComponent(accountId)}/monthly-costs`, undefined, config),
+  }),
+  // ── Mapa de arquitectura ───────────────────────────────────
+  defineTool({
+    name: 'list_architecture_apps',
+    description:
+      'List the applications of one cloud account in the architecture map (AWS, Azure and Google Cloud accounts; any other provider returns supported false), most expensive first. Each application comes from a tag or label (source "tag"), a CloudFormation stack on AWS ("stack"), a manual grouping ("manual") or a suggestion not yet confirmed ("suggested"), with its component count, regions, monthlyUsd (sum of priced components, null when none has a price), cost findings and their savingsUsd, and tag coverage. unassigned summarizes components with no application. Amounts: fields ending in Usd are monthly estimates in USD; the sibling without the suffix (monthly, savings) is the same amount in the organization currency (currency.code, approximate). snapshot says which map version this is (builtAt) and what could not be read. Configuration metadata only, never traffic or contents. Paginated: pass nextCursor as cursor; a cursor from before the map changed is rejected and you start again. Requires the accounts:read scope.',
+    inputSchema: objectWith(
+      {
+        accountId: ACCOUNT_ID,
+        limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Page size (1-500, default 100).' },
+        cursor: CURSOR,
+      },
+      ['accountId'],
+    ),
+    argsSchema: z.object({ accountId: z.string().min(1), limit: z.number().int().min(1).max(500).optional(), cursor: z.string().min(1).optional() }),
+    handler: async ({ accountId, limit, cursor }, config) =>
+      apiGet(`/v1/architecture/accounts/${encodeURIComponent(accountId)}/apps`, { limit: asText(limit), cursor }, config),
+  }),
+  defineTool({
+    name: 'get_architecture_app',
+    description:
+      'Get one application of the architecture map with its components, most expensive first: type, region, customer tags, monthlyUsd (null means no known price), cost findings and savingsUsd, whether it is reachable from the internet (exposed) and how it was assigned (assignedBy: tag, manual, stack, suggested or none). Amounts: fields ending in Usd are monthly estimates in USD; the sibling without the suffix (monthly, savings) is the same amount in the organization currency (currency.code, approximate). Use appId "unassigned" for components with no application. Paginated like list_architecture_apps. Requires the accounts:read scope.',
+    inputSchema: objectWith(
+      {
+        accountId: ACCOUNT_ID,
+        appId: { type: 'string', description: 'Application identifier, as returned by list_architecture_apps, or "unassigned".' },
+        limit: { type: 'integer', minimum: 1, maximum: 1000, description: 'Page size (1-1000, default 200).' },
+        cursor: CURSOR,
+      },
+      ['accountId', 'appId'],
+    ),
+    argsSchema: z.object({
+      accountId: z.string().min(1),
+      appId: z.string().min(1),
+      limit: z.number().int().min(1).max(1000).optional(),
+      cursor: z.string().min(1).optional(),
+    }),
+    handler: async ({ accountId, appId, limit, cursor }, config) =>
+      apiGet(`/v1/architecture/accounts/${encodeURIComponent(accountId)}/apps/${encodeURIComponent(appId)}`, { limit: asText(limit), cursor }, config),
+  }),
+  defineTool({
+    name: 'get_architecture_graph',
+    description:
+      'Get how things connect in the architecture map. Without app: one card per application and the links between applications (counts of configured, allowed, resilience and granted connections), plus the internet and outside accounts they talk to. With app: its components (nodes), the edges that touch them, the endpoints outside the application and the network containers (region, VPC or VNet, subnet). Every edge says where it comes from: kind "configured" (configuration links A to B), "allowed" (a network rule permits it) or "granted" (an IAM policy of the role of A on AWS, a role assignment of its managed identity on Azure, or a Storage role of its service account on a Google Cloud bucket, lets it read or write the data store B; access says read, write or read_write; a permission, not proof that A uses B), its relation (invokes, routes_to, subscribes, network_allows...) and proof (the provider API call and identifier that show it); never observed traffic, so do not describe edges as traffic. Bounded to 1,500 components and 4,000 edges per application (truncated says so); a large application can return several megabytes, so call it with app only when you need the connections, and use get_architecture_app (paginated) to list components. Amounts: fields ending in Usd (monthlyUsd, savingsUsd) are monthly estimates in USD; the sibling without the suffix (monthly, savings) is the same amount in the organization currency (currency.code, approximate). Requires the accounts:read scope and the Pro or Business plan.',
+    inputSchema: objectWith(
+      {
+        accountId: ACCOUNT_ID,
+        app: { type: 'string', description: 'Application identifier from list_architecture_apps, or "unassigned" (optional; without it, the account level).' },
+        includeNotes: {
+          type: 'boolean',
+          description:
+            'Also return the plain-text notes the team left on the diagram (notes: target, text, updatedAt). Set it only when the user asks to read their notes: they are the team\'s own text.',
+        },
+      },
+      ['accountId'],
+    ),
+    argsSchema: z.object({ accountId: z.string().min(1), app: z.string().min(1).optional(), includeNotes: z.boolean().optional() }),
+    // Las notas son texto del cliente: el modelo solo las recibe si la persona las pide (decisión del 20 nov 2026).
+    handler: async ({ accountId, app, includeNotes }, config) =>
+      apiGet(`/v1/architecture/accounts/${encodeURIComponent(accountId)}/graph`, { app, ...(includeNotes ? { notes: '1' } : {}) }, config),
+  }),
+  defineTool({
+    name: 'get_cost_history',
+    description:
+      `Get the spend history of one cloud account for the last 12 months. The current month is a month-to-date figure ("partial") and is left out of the monthly average, minimum and maximum. cost, savings, the amounts of stats and totalSpent12m are USD; costConverted, savingsConverted, totalSpent12mConverted and the other Converted fields are in the organization currency, each month at its own rate. ${AMOUNTS_NOTE} Requires the reports:read scope and the Pro plan or above.`,
+    inputSchema: objectWith({ accountId: ACCOUNT_ID }, ['accountId']),
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) =>
+      apiGet(`/v1/reports/history/${encodeURIComponent(accountId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_cost_by_tags',
+    description:
+      `Break down the cost of one cloud account by project/team tag and region. scan.totalMonthlyCost, scan.totalPotentialSavings, breakdown and the savings of byRegion and byResourceType are USD, each with a Converted sibling in the organization currency (totalMonthlyCostConverted, breakdownConverted, savingsConverted). ${AMOUNTS_NOTE} Requires the reports:read scope and the Pro plan or above.`,
+    inputSchema: objectWith({ accountId: ACCOUNT_ID }, ['accountId']),
+    argsSchema: z.object({ accountId: z.string().min(1) }),
+    handler: async ({ accountId }, config) =>
+      apiGet(`/v1/reports/by-tags/${encodeURIComponent(accountId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_multicloud_report',
+    description:
+      `Compare spend across AWS, Azure and GCP in one unified view, with migration recommendations. Every amount is USD. totalMonthlyCost, totalMigrationSavings, providerSummaries (totalMonthlyCost, byService, byCategory[].cost) and migrationRecommendations[].currentCostMonthly and savingsMonthly also have a Converted sibling in the organization currency (totalMonthlyCostConverted, totalMigrationSavingsConverted, savingsMonthlyConverted...); providerCosts[].monthlyCost, resources[].monthlyCost, estimates, workloadComparisons and migrationRecommendations[].estimatedCostMonthly have none and are USD only. ${AMOUNTS_NOTE} Requires the reports:read scope and the Pro plan or above.`,
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/reports/multicloud', undefined, config),
+  }),
+  defineTool({
+    name: 'list_alerts',
+    description:
+      'List the most recent alerts raised by the platform (cost, security, monitoring), newest first. Requires the alerts:read scope.',
+    inputSchema: objectWith({ limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many alerts to return (1-100, default 50).' } }),
+    argsSchema: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    handler: async ({ limit }, config) => apiGet('/v1/alerts', { limit: asText(limit) }, config),
+  }),
+  defineTool({
+    name: 'get_alert_policies',
+    description:
+      'Get the alert policy in force for each source (cost, security, monitoring) at the organization, a managed client or an account, plus what that level sets itself: minimum severity, quiet hours, maintenance windows and escalation, the filters that decide whether an alert goes out. `channels` only limits delivery to the channels configured for the level, which this tool does not show. Pass clientId or accountId, not both; the organization and client levels need a token that sees the whole organization. Requires the alerts:read scope.',
+    inputSchema: objectWith({ clientId: CLIENT_ID, accountId: ACCOUNT_ID }),
+    argsSchema: z.object({ clientId: z.string().min(1).optional(), accountId: z.string().min(1).optional() }),
+    handler: async ({ clientId, accountId }, config) => apiGet('/v1/alerts/policies', { clientId, accountId }, config),
+  }),
+  defineTool({
+    name: 'list_disabled_rules',
+    description:
+      'List the detection rules the customer has turned off, so you can tell "nothing found" apart from "that check is disabled". Requires the rules:read scope.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/rules/settings', undefined, config),
+  }),
+
+  // ── Unit economics ─────────────────────────────────────────
+  defineTool({
+    name: 'list_business_metrics',
+    description:
+      'List the business metrics the organisation declares (orders, active users...), used to compute unit cost. Requires the metrics:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/metrics', undefined, config),
+  }),
+  defineTool({
+    name: 'get_metric_values',
+    description:
+      'Get the declared values of one business metric within a month. Requires the metrics:read scope and the Business plan.',
+    inputSchema: objectWith({ metricId: METRIC_ID, billingPeriod: BILLING_PERIOD }, ['metricId', 'billingPeriod']),
+    argsSchema: z.object({ metricId: z.string().min(1), billingPeriod: BillingPeriod }),
+    handler: async ({ metricId, billingPeriod }, config) =>
+      apiGet(`/v1/metrics/${encodeURIComponent(metricId)}/values`, { billingPeriod }, config),
+  }),
+  defineTool({
+    name: 'get_unit_cost',
+    description:
+      'Get the unit cost of one business metric in a month (cloud cost divided by the metric, e.g. cost per order). Results come grouped in currencies[], one entry per billing currency of the FOCUS bill: its cost and unitCost (in total and byDimension) are in that entry\'s "currency", not converted; only a USD entry has costConverted in the organization currency (currency.code, approximate), and unitCost is never converted. Requires the metrics:read scope and the Business plan.',
+    inputSchema: objectWith({ metricId: METRIC_ID, billingPeriod: BILLING_PERIOD }, ['metricId', 'billingPeriod']),
+    argsSchema: z.object({ metricId: z.string().min(1), billingPeriod: BillingPeriod }),
+    handler: async ({ metricId, billingPeriod }, config) =>
+      apiGet(`/v1/metrics/${encodeURIComponent(metricId)}/unit-cost`, { billingPeriod }, config),
+  }),
+
+  // ── Gasto en IA ────────────────────────────────────────────
+  defineTool({
+    name: 'list_ai_connections',
+    description:
+      'List the connections to AI providers (OpenAI, Anthropic, Bedrock, Vertex...) with their status and managed client. Start here to obtain a connectionId. A declared list price comes as listPriceUsd (USD), listPrice (organization currency, approximate) and listPriceNative (amount and currency as the user declared it). Requires the ai:read scope and the Pro plan or above.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/ai-providers', undefined, config),
+  }),
+  defineTool({
+    name: 'get_ai_usage',
+    description:
+      'Get aggregated AI spend and usage across every AI connection, with billed and estimated amounts kept apart. Fields ending in Usd (totalBilledUsd, totalEstimatedUsd, billedUsd, estimatedUsd) are USD; the sibling without the suffix (totalBilled, billed...) is the same amount in the organization currency (currency.code, approximate), byDay rows at the rate of their periodStart. Requires the ai:read scope and the Pro plan or above.',
+    inputSchema: objectWith({
+      days: { type: 'integer', minimum: 1, description: 'Days back (default 30); capped to the history your plan keeps.' },
+      groupBy: { type: 'string', enum: ['holder'], description: 'Use "holder" to group individual connections by the person who holds them.' },
+    }),
+    argsSchema: z.object({ days: z.number().int().min(1).optional(), groupBy: z.enum(['holder']).optional() }),
+    handler: async ({ days, groupBy }, config) => apiGet('/v1/ai-providers/usage', { days: asText(days), groupBy }, config),
+  }),
+  defineTool({
+    name: 'get_ai_connection_usage',
+    description:
+      'Get the AI spend and usage of one connection, by day and by allocation dimension (model, project, key...). Fields ending in Usd (totalBilledUsd, billedUsd, estimatedUsd, allocatedUsd...) are USD; the sibling without the suffix is the same amount in the organization currency (currency.code, approximate), byDay rows at the rate of their periodStart. byModel[].byClass (input, output, cache...) is USD only. Requires the ai:read scope and the Pro plan or above.',
+    inputSchema: objectWith({ connectionId: { type: 'string', description: 'Connection identifier, as returned by list_ai_connections.' } }, ['connectionId']),
+    argsSchema: z.object({ connectionId: z.string().min(1) }),
+    handler: async ({ connectionId }, config) =>
+      apiGet(`/v1/ai-providers/${encodeURIComponent(connectionId)}/usage`, undefined, config),
+  }),
+
+  // ── Clientes gestionados (MSP) ─────────────────────────────
+  defineTool({
+    name: 'list_clients',
+    description:
+      'List the managed clients of an MSP or consultancy. Start here to obtain a clientId. marginPct (the MSP markup on the client) is only returned with the billing:read scope. Requires the clients:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/clients', undefined, config),
+  }),
+  defineTool({
+    name: 'get_client',
+    description:
+      'Get one managed client with the cloud accounts and AI connections assigned to it. marginPct (the MSP markup on the client) is only returned with the billing:read scope. Requires the clients:read scope and the Business plan.',
+    inputSchema: objectWith({ clientId: CLIENT_ID }, ['clientId']),
+    argsSchema: z.object({ clientId: z.string().min(1) }),
+    handler: async ({ clientId }, config) => apiGet(`/v1/clients/${encodeURIComponent(clientId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_client_billing',
+    description:
+      'Get the billing base of one managed client: its cost by account plus the configured margin, ready to invoice. lines[].cost, margin and total, subtotal, marginAmount and total are in the billing currency named by the response "currency" string: the client\'s currency, else the organization currency, or USD when there is no exchange rate, so it can differ from the organization currency in displayCurrency. Only with a USD billing currency do lines carry costConverted in the organization currency. The markup and margin are confidential: marginPct, marginAmount, total and each line margin and total only come with the billing:read scope; without it the response has only the cost per line and the subtotal. Requires the clients:read scope and the Business plan.',
+    inputSchema: objectWith({ clientId: CLIENT_ID }, ['clientId']),
+    argsSchema: z.object({ clientId: z.string().min(1) }),
+    handler: async ({ clientId }, config) =>
+      apiGet(`/v1/clients/${encodeURIComponent(clientId)}/billing`, undefined, config),
+  }),
+
+  // ── Agente autónomo (solo lectura: aprobar o lanzar se queda en la app) ──
+  defineTool({
+    name: 'get_agent_dashboard',
+    description:
+      'Get the autonomous agent KPIs: actions executed and pending approval, savings achieved, active schedules and playbooks — for the whole organisation, or for one managed client. Every saving ends in Usd (estimatedSavingsUsd, verifiedSavingsUsd, scheduleSavingsUsd...) and is USD; the sibling without the suffix is the same amount in the organization currency (currency.code, approximate) at the current rate. Requires the agent:read scope (plus clients:read with clientId) and the Business plan.',
+    inputSchema: objectWith({ clientId: { ...CLIENT_ID, description: 'Restrict the KPIs to the accounts of one managed client (optional).' } }),
+    argsSchema: z.object({ clientId: z.string().min(1).optional() }),
+    handler: async ({ clientId }, config) =>
+      apiGet(clientId ? `/v1/clients/${encodeURIComponent(clientId)}/agent/dashboard` : '/v1/agent/dashboard', undefined, config),
+  }),
+  defineTool({
+    name: 'get_agent_auto_approval',
+    description:
+      'Get the agent auto-approval rule: whether it is on, the maximum estimated savings per action it approves on its own (maxMonthlySavingsUsd, in USD per month; there is no organization-currency sibling), since when it counts, and how many actions it approved today against the daily cap. Only low-risk reversible cloud savings actions from a finding qualify: stopping or resizing a virtual machine, changing a bucket or storage account storage class, and on Azure moving Cosmos DB or Azure SQL to pay-per-use. The agent reads the resource tags live with its own credentials before approving and again right before running; only the tags on the resource itself count (not Azure resource group or subscription tags). A protected or production resource, one whose tags cannot be read, or a machine that would lose a local or temporary disk, a non-static public IP, or its place in a scaling group when stopped or resized is never auto-approved. Actions already sent to a person for approval are not auto-approved afterwards. Deletions, high-risk actions, second approvals, playbooks that ask for approval and actions without a grace period never qualify. They still wait for the grace period and maintenance windows and can be cancelled. Auto-approved actions carry autoApproved: true and approvedBy "rule:auto_approval". Requires the agent:read scope and the Business plan.',
+    inputSchema: objectWith({}),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/agent/auto-approval', undefined, config),
+  }),
+  defineTool({
+    name: 'list_agent_actions',
+    description:
+      'List the remediation actions proposed or executed by the autonomous agent, newest first, with optional filters. Use status "pending_approval" to see what is waiting for a human. estimatedSavingsUsd and verifiedSavingsUsd are USD; estimatedSavings and verifiedSavings are the same amounts in the organization currency (currency.code, approximate). Paginated: pass the returned cursor to get the next page. Requires the agent:read scope and the Business plan.',
+    inputSchema: objectWith({
+      status: AGENT_STATUS,
+      accountId: { ...ACCOUNT_ID, description: 'Restrict to one account (optional).' },
+      type: { type: 'string', description: 'Restrict to one action type, e.g. "stop_instance" (optional).' },
+      limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Page size (default 20).' },
+      cursor: CURSOR,
+    }),
+    argsSchema: z.object({
+      status: z.enum(AGENT_STATUSES).optional(),
+      accountId: z.string().min(1).optional(),
+      type: z.string().min(1).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().min(1).optional(),
+    }),
+    handler: async ({ status, accountId, type, limit, cursor }, config) =>
+      apiGet('/v1/agent/actions', { status, accountId, type, limit: asText(limit), cursor }, config),
+  }),
+  defineTool({
+    name: 'get_agent_action',
+    description:
+      'Get the full detail of one agent action: what it does, why, its estimated saving, approvals and execution result. estimatedSavingsUsd and verifiedSavingsUsd are USD; estimatedSavings and verifiedSavings are the same amounts in the organization currency (currency.code, approximate). Requires the agent:read scope and the Business plan.',
+    inputSchema: objectWith({ actionId: { type: 'string', description: 'Action identifier, as returned by list_agent_actions.' } }, ['actionId']),
+    argsSchema: z.object({ actionId: z.string().min(1) }),
+    handler: async ({ actionId }, config) => apiGet(`/v1/agent/actions/${encodeURIComponent(actionId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_agent_history',
+    description:
+      'List the paginated history of agent actions, optionally by status. estimatedSavingsUsd and verifiedSavingsUsd are USD; estimatedSavings and verifiedSavings are the same amounts in the organization currency (currency.code, approximate). Pass the returned cursor to get the next page. Requires the agent:read scope and the Business plan.',
+    inputSchema: objectWith({
+      status: AGENT_STATUS,
+      limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Page size (default 50).' },
+      cursor: CURSOR,
+    }),
+    argsSchema: z.object({
+      status: z.enum(AGENT_STATUSES).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().min(1).optional(),
+    }),
+    handler: async ({ status, limit, cursor }, config) =>
+      apiGet('/v1/agent/history', { status, limit: asText(limit), cursor }, config),
+  }),
+  defineTool({
+    name: 'list_agent_schedules',
+    description:
+      'List the start/stop schedules the agent applies to resources (e.g. stop dev instances at night). Requires the agent:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/agent/schedules', undefined, config),
+  }),
+  defineTool({
+    name: 'get_agent_schedule',
+    description: 'Get one agent schedule by its id. Requires the agent:read scope and the Business plan.',
+    inputSchema: objectWith({ scheduleId: { type: 'string', description: 'Schedule identifier, as returned by list_agent_schedules.' } }, ['scheduleId']),
+    argsSchema: z.object({ scheduleId: z.string().min(1) }),
+    handler: async ({ scheduleId }, config) =>
+      apiGet(`/v1/agent/schedules/${encodeURIComponent(scheduleId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_agent_playbooks',
+    description:
+      'List the remediation playbooks configured for the agent. Requires the agent:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/agent/playbooks', undefined, config),
+  }),
+  defineTool({
+    name: 'get_agent_playbook',
+    description: 'Get one remediation playbook by its id. Requires the agent:read scope and the Business plan.',
+    inputSchema: objectWith({ playbookId: { type: 'string', description: 'Playbook identifier, as returned by list_agent_playbooks.' } }, ['playbookId']),
+    argsSchema: z.object({ playbookId: z.string().min(1) }),
+    handler: async ({ playbookId }, config) =>
+      apiGet(`/v1/agent/playbooks/${encodeURIComponent(playbookId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_agent_playbook_templates',
+    description:
+      'List the playbook templates available to start from. Requires the agent:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/agent/playbooks/templates', undefined, config),
+  }),
+
+  // ── Monitorización ─────────────────────────────────────────
+  defineTool({
+    name: 'list_monitors',
+    description:
+      'List uptime and health monitors (HTTP endpoints, health contracts, cron heartbeats, cloud resources) with their current state, last result and 30-day availability. This answers "what is down right now". States: up; suspect and confirming (still being confirmed from a second region, not an outage yet); down; recovering (still counts as down). Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({
+      pinned: { type: 'boolean', description: 'Only the monitors pinned to the dashboard (optional).' },
+      clientId: { ...CLIENT_ID, description: 'Only the monitors of one managed client (optional).' },
+    }),
+    argsSchema: z.object({ pinned: z.boolean().optional(), clientId: z.string().min(1).optional() }),
+    handler: async ({ pinned, clientId }, config) =>
+      apiGet('/v1/monitoring/monitors', { pinned: pinned ? 'true' : undefined, clientId }, config),
+  }),
+  defineTool({
+    name: 'count_monitors_by_client',
+    description:
+      'Count the monitors and flows of each managed client, to rebill monitoring per client. Every client the token can see is listed, with zeros if it has none; the organization’s own monitors do not count. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/monitoring/clients/counts', undefined, config),
+  }),
+  defineTool({
+    name: 'get_monitor',
+    description:
+      'Get one monitor with its definition, current state, since when, and last result (outcome, reason code, status code, latency). Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({ monitorId: MONITOR_ID }, ['monitorId']),
+    argsSchema: z.object({ monitorId: z.string().min(1) }),
+    handler: async ({ monitorId }, config) =>
+      apiGet(`/v1/monitoring/monitors/${encodeURIComponent(monitorId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_monitor_results',
+    description:
+      'List the individual check results of one monitor, newest first, kept for 90 days. Use it to find when an outage started and what each failed check returned. Paginated: pass the returned "next" as "before". Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith(
+      {
+        monitorId: MONITOR_ID,
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (default 100).' },
+        before: { type: 'string', description: 'The "next" value of the previous page (optional).' },
+      },
+      ['monitorId'],
+    ),
+    argsSchema: z.object({ monitorId: z.string().min(1), limit: z.number().int().min(1).max(200).optional(), before: z.string().min(1).optional() }),
+    handler: async ({ monitorId, limit, before }, config) =>
+      apiGet(`/v1/monitoring/monitors/${encodeURIComponent(monitorId)}/results`, { limit: asText(limit), before }, config),
+  }),
+  defineTool({
+    name: 'get_monitor_uptime',
+    description:
+      'Get the daily summaries of one monitor (checks, failures, downtime, p50/p95 latency) and its availability over that period. Days close at 00:00 UTC; today is not included. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith(
+      { monitorId: MONITOR_ID, days: { type: 'integer', minimum: 1, maximum: 90, description: 'How many closed days (1-90, default 30).' } },
+      ['monitorId'],
+    ),
+    argsSchema: z.object({ monitorId: z.string().min(1), days: z.number().int().min(1).max(90).optional() }),
+    handler: async ({ monitorId, days }, config) =>
+      apiGet(`/v1/monitoring/monitors/${encodeURIComponent(monitorId)}/days`, { days: asText(days) }, config),
+  }),
+  defineTool({
+    name: 'list_monitoring_services',
+    description:
+      'List the services (groups of monitors and other services, e.g. "Checkout") with their computed status (pass, warn, fail) and the components that cause it. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/monitoring/services', undefined, config),
+  }),
+  defineTool({
+    name: 'get_monitoring_service',
+    description:
+      'Get one service with its status, its components (monitors and services it depends on) and the culprits when it is not healthy. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({ serviceId: SERVICE_ID }, ['serviceId']),
+    argsSchema: z.object({ serviceId: z.string().min(1) }),
+    handler: async ({ serviceId }, config) =>
+      apiGet(`/v1/monitoring/services/${encodeURIComponent(serviceId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_service_history',
+    description:
+      'Get the status changes of one service, newest first, each with the components that caused it, kept for 90 days. This answers "what took the checkout down yesterday". Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith(
+      { serviceId: SERVICE_ID, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'How many changes (default 50).' } },
+      ['serviceId'],
+    ),
+    argsSchema: z.object({ serviceId: z.string().min(1), limit: z.number().int().min(1).max(200).optional() }),
+    handler: async ({ serviceId, limit }, config) =>
+      apiGet(`/v1/monitoring/services/${encodeURIComponent(serviceId)}/history`, { limit: asText(limit) }, config),
+  }),
+  defineTool({
+    name: 'list_monitoring_incidents',
+    description:
+      'List monitoring incidents (each alerted outage, from when it started until it recovered), newest first, with duration, who acknowledged it and what it cost: the business impact per minute set on the monitor and, for cloud resources, an approximate cloud cost. impact.amount, impact.perMinute.amount and cloudCost.amount are in the organization currency when they could be converted and otherwise stay in the currency set on the monitor or billed (impact.original keeps the configured amount): read the "currency" next to each amount; nothing here ends in Usd. This answers "what is on fire and who is on it". Filter by state (open or resolved), monitor or severity (the one the monitor had when the incident opened). Paginated: pass the returned "nextCursor" as "before"; a page can come back short or empty with a cursor. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({
+      state: { type: 'string', enum: ['open', 'resolved'], description: 'Only open or only resolved incidents (optional).' },
+      monitorId: { ...MONITOR_ID, description: 'Only the incidents of this monitor (optional).' },
+      severity: { type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Only incidents of this severity (optional).' },
+      limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (default 50).' },
+      before: { type: 'string', description: 'The "nextCursor" value of the previous page (optional).' },
+    }),
+    argsSchema: z.object({
+      state: z.enum(['open', 'resolved']).optional(),
+      monitorId: z.string().min(1).optional(),
+      severity: z.enum(['critical', 'high', 'medium', 'low']).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      before: z.string().min(1).optional(),
+    }),
+    handler: async ({ state, monitorId, severity, limit, before }, config) => apiGet('/v1/monitoring/incidents', { state, monitorId, severity, limit: asText(limit), before }, config),
+  }),
+  defineTool({
+    name: 'get_monitoring_incident',
+    description:
+      'Get one monitoring incident with its timeline (opened, re-alerted, acknowledged, notes, closed), its cause (reason code, status code, failed flow step) and what it cost: in the organization currency when it could be converted, otherwise in the currency set on the monitor or billed, so read the "currency" next to each amount. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({ incidentId: { type: 'string', description: 'Incident identifier, as returned by list_monitoring_incidents.' } }, ['incidentId']),
+    argsSchema: z.object({ incidentId: z.string().min(1) }),
+    handler: async ({ incidentId }, config) => apiGet(`/v1/monitoring/incidents/${encodeURIComponent(incidentId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_status_pages',
+    description:
+      'List the status pages (the public or link-only pages that show customers whether each service is up), with which client each belongs to, its services, language and custom domain, and how many more fit in the plan. A private page comes without its address: that link opens it for anyone. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({}),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => {
+      const body = await apiGet<{ pages?: Record<string, unknown>[] } & Record<string, unknown>>('/v1/monitoring/status-pages', undefined, config)
+      return { ...body, pages: (body.pages ?? []).map(withoutPrivateLink) }
+    },
+  }),
+  defineTool({
+    name: 'get_status_page',
+    description:
+      'Get one status page: its settings and the step its custom domain is at, with the DNS records still to create. A private page comes without its address: that link opens it for anyone. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({ pageId: { type: 'string', description: 'Status page identifier, as returned by list_status_pages.' } }, ['pageId']),
+    argsSchema: z.object({ pageId: z.string().min(1) }),
+    handler: async ({ pageId }, config) => withoutPrivateLink(await apiGet<Record<string, unknown>>(`/v1/monitoring/status-pages/${encodeURIComponent(pageId)}`, undefined, config)),
+  }),
+
+  // ── Despliegues ────────────────────────────────────────────
+  defineTool({
+    name: 'list_deployments',
+    description:
+      'List the deployment markers the organization records from its CI/CD pipelines (service, environment, version, commit, cloud account, linked monitoring service, start and end time), newest first. Use it to answer "what was deployed right before this incident or this cost jump": cost data is daily, so compare a cost anomaly with the deployments of that day and the day before; monitoring incidents are per minute. Without from/to it covers the last 7 days; the range can span at most 93 days. Paginated: pass the returned "nextCursor" as "cursor". Requires the deployments:read scope.',
+    inputSchema: objectWith({
+      service: { type: 'string', pattern: '^[a-z0-9][a-z0-9._-]{0,63}$', description: 'Only this service, exactly as the pipeline sent it (optional).' },
+      environment: { type: 'string', pattern: '^[a-z0-9][a-z0-9._-]{0,63}$', description: 'Only this environment, e.g. "production" (optional).' },
+      accountId: { ...ACCOUNT_ID, description: 'Only the deployments to this cloud account, as returned by list_accounts (optional).' },
+      monitoringServiceId: { ...SERVICE_ID, description: 'Only the deployments linked to this monitoring service, as returned by list_monitoring_services (optional).' },
+      from: { type: 'string', format: 'date-time', description: 'Start of the range, ISO 8601 (optional).' },
+      to: { type: 'string', format: 'date-time', description: 'End of the range, ISO 8601 (optional).' },
+      limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (optional).' },
+      cursor: CURSOR,
+    }),
+    argsSchema: z.object({
+      service: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/).optional(),
+      environment: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/).optional(),
+      accountId: z.string().min(1).optional(),
+      monitoringServiceId: z.string().min(1).optional(),
+      from: z.iso.datetime({ offset: true }).optional(),
+      to: z.iso.datetime({ offset: true }).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      cursor: z.string().min(1).optional(),
+    }),
+    handler: async ({ service, environment, accountId, monitoringServiceId, from, to, limit, cursor }, config) =>
+      apiGet('/v1/deployments', { service, environment, accountId, monitoringServiceId, from, to, limit: asText(limit), cursor }, config),
+  }),
+  // ── Presupuestos ───────────────────────────────────────────
+  defineTool({
+    name: 'list_budgets',
+    description:
+      'List the organization\'s cloud budgets with their status this month: monthly amount and currency, scope (whole organization, one account, one billing service, or one MSP client with all its accounts), spend so far, the month at the current pace ("forecast"), percent used and state (ok, warning, over, no_data, estimated). Spend comes from the daily cost scan; amount, spentToDate and forecast are in each budget\'s own "currency", fixed when it was created and possibly different from the organization currency in the top-level currency object, and "approximate" is true when they were converted from USD; spentToDateUsd and forecastUsd are USD. Use it to answer "are we within budget this month". Requires the budgets:read scope.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/budgets', undefined, config),
+  }),
+  defineTool({
+    name: 'get_budget',
+    description:
+      'Get one budget by id with its status this month and the last six months of budget vs actual. Each history month has the amount the budget had that month (amountIsCurrent is true when it was not saved and today\'s amount is shown), spentToDate from the cloud cost APIs (estimatedAccounts counts accounts whose cost is an estimate; previousCriteria marks months read with an older cost criteria) and, for closed months only, forecast (the linear forecast saved the month before, cost API basis) plus billed and effective from FOCUS exports. billed and effective are null unless focusStatus is ok, meaning every account with spend in scope has a usable FOCUS record; they are never filled in from the cost API. The current month has focusStatus open_month. amount, spentToDate, forecast and the history amounts are in the budget\'s own "currency", fixed when it was created, which can differ from the organization currency in the top-level currency object; spentToDateUsd and forecastUsd are USD. Requires the budgets:read scope.',
+    inputSchema: {
+      type: 'object',
+      properties: { budgetId: { type: 'string', description: 'Budget identifier (bud_…), as returned by list_budgets.' } },
+      required: ['budgetId'],
+    },
+    argsSchema: z.object({ budgetId: z.string().min(1) }),
+    handler: async ({ budgetId }, config) => apiGet(`/v1/budgets/${encodeURIComponent(budgetId)}`, undefined, config),
+  }),
+  // ── Entornos efímeros (leases) ─────────────────────────────
+  defineTool({
+    name: 'list_leases',
+    description:
+      'List the organization\'s leases: ephemeral environments with an expiry date, declared through the API or found by the aaa-sentinel:expires-at tag (aaa-sentinel_expires-at on GCP) in the daily scan, which can see a new tag up to a day late. Each lease has its selector (a tag or resource ids), account, environment ("env"), expiry ("expiresAt", UTC), what happens on expiry ("onExpiry": stop or delete), state (active, expiring_notified when the 24-hour warning was sent, expired, closed), how many times it was extended, an "issue" when the agent cannot act on the whole lease (too_broad, tag_unreadable, discovered_expired) and a "summary": resources matched, estimated cost in USD (usdMonthly, estimatedUsd) and in summary.currency (monthlyCost, estimatedCost; the organization currency, approximate, or USD when there is no exchange rate), and how many agent actions were proposed or approved by a playbook. Use it to answer "what expires today" or "which preview environments are still alive". Requires the leases:read scope.',
+    inputSchema: objectWith({
+      env: { type: 'string', pattern: LEASE_ENV_PATTERN, description: 'Only the leases of this environment, e.g. "pr-412" (optional).' },
+    }),
+    argsSchema: z.object({ env: z.string().regex(LEASE_ENV_RE).optional() }),
+    handler: async ({ env }, config) => apiGet('/v1/leases', { env }, config),
+  }),
+  defineTool({
+    name: 'get_lease',
+    description:
+      'Get one lease by id with the resources its selector matched in the last inventory: provider, type, region, estimated monthly list cost (usdMonthly, USD only, never converted; the lease summary has the same totals as list_leases, with monthlyCost and estimatedCost in summary "currency" and summary.estimatedUsd in USD), whether the resource carries the consent tag (required to stop or terminate instances, stop databases and delete AWS disks), and, after expiry on Business, the agent action proposed for it or why none was ("issue": consent_missing, no_executor, not_found). Requires the leases:read scope.',
+    inputSchema: {
+      type: 'object',
+      properties: { leaseId: { type: 'string', description: 'Lease identifier (lse_…), as returned by list_leases.' } },
+      required: ['leaseId'],
+    },
+    argsSchema: z.object({ leaseId: z.string().min(1) }),
+    handler: async ({ leaseId }, config) => apiGet(`/v1/leases/${encodeURIComponent(leaseId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'list_environments',
+    description:
+      'List the environments, grouped by the "env" of their leases or the aaa-sentinel:env tag, with their resources, open leases, nearest expiry and estimated cost in the organization currency: the monthly list price of each resource and what it has cost so far over the days it has been alive. The cost is an estimate from list prices, not the bill, and "approximate" is always true. monthlyCost, estimatedCost and projectedCost are in the response "currency" (the organization currency, or USD when there is no exchange rate); monthlyCostUsd, estimatedCostUsd and projectedCostUsd are USD. Use it to answer "how much are our preview environments costing". Requires the leases:read scope.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/environments', undefined, config),
+  }),
+  defineTool({
+    name: 'get_environment_cost',
+    description:
+      'Get the estimated cost of one environment resource by resource: monthly list cost and cost so far over its days alive: monthlyCost, estimatedCost and projectedCost in the response "currency" (the organization currency, "approximate" is true, or USD when there is no exchange rate) and monthlyCostUsd, estimatedCostUsd and projectedCostUsd in USD, plus the lease and expiry that covers each resource. A resource without a known price has a null cost and does not add to the total. Requires the leases:read scope.',
+    inputSchema: {
+      type: 'object',
+      properties: { env: { type: 'string', pattern: LEASE_ENV_PATTERN, description: 'Environment name, as returned by list_environments.' } },
+      required: ['env'],
+    },
+    argsSchema: z.object({ env: z.string().regex(LEASE_ENV_RE) }),
+    handler: async ({ env }, config) => apiGet(`/v1/environments/${encodeURIComponent(env)}/cost`, undefined, config),
+  }),
+  // ── Propietarios desde el código ───────────────────────────
+  defineTool({
+    name: 'list_owner_sources',
+    description:
+      'List where team ownership comes from: the repository sources synced by `iac-cost owners sync` (kind backstage or codeowners_tf, repository, path, branch, commit, last sync, number of tag rules and resources), the conflicts between sources (the same resource id or tag value claimed by two teams; the oldest source wins), how many manual team rules the console has, and the coverage of the last closed month from the FOCUS bill: cost assigned by the real team tag, by a manual rule, by a repository source, and unassigned, in the "currency" of coverage: the organization currency at the month-close ECB rate ("approximate" is true), or USD when there was no rate; no field here ends in Usd. Use it to answer "who owns this cost" or "how much of our bill has no team". Requires the owners:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/owners', undefined, config),
+  }),
+  defineTool({
+    name: 'get_team_costs',
+    description:
+      'Get the estimated cost of the current month per owning team: the monthly list price of each resource in the last daily inventory, assigned to its effective team (real team tag, manual rule or repository source), with resources and accounts per team, the unassigned part and the accounts without an inventory yet. It is an estimate from list prices, not the bill: total, unassigned.cost, teams[].cost and teams[].byOrigin are in the response "currency" (the organization currency, "approximate" is true, or USD when there is no exchange rate). Only in that USD case do unassigned.cost and teams[].cost carry a costConverted sibling in the organization currency (displayCurrency); total and byOrigin never do. For the billed split of a closed month use get_chargeback. Requires the owners:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/owners/teams', undefined, config),
+  }),
+  // ── Política de etiquetado ─────────────────────────────────
+  defineTool({
+    name: 'get_tag_policy',
+    description:
+      'Get the tagging policy: the required tag keys and, for keys with a list, their allowed values. A resource complies when it carries every key and, for keys with a list, an allowed value (case-insensitive; on Google Cloud compared as a label). Without clientId it returns the organization policy: applies is false when it has no keys or on Free, where the scan keeps the five fixed governance keys; updatedAt is the last real change. With clientId (Business, managed clients) it returns that client\'s own policy, or tagPolicy null when its accounts use the organization policy. Changing the policy stays in the console or the API. Requires the tagging:read scope and the Pro plan (Business with clientId).',
+    inputSchema: objectWith({ clientId: { ...CLIENT_ID, description: 'Managed client id, as returned by list_clients (optional; without it, the organization policy).' } }, []),
+    argsSchema: z.object({ clientId: z.string().min(1).optional() }),
+    handler: async ({ clientId }, config) =>
+      apiGet(clientId ? `/v1/clients/${encodeURIComponent(clientId)}/tagging/policy` : '/v1/tagging/policy', undefined, config),
+  }),
+  defineTool({
+    name: 'get_tag_coverage',
+    description:
+      'Get how much of a closed month\'s billed cost complies with the tagging policy, per required key: compliant (the key with an allowed value), invalid (another value), missing (no key, including cost that cannot be tagged such as tax, support or Marketplace) and unknown (values grouped in the overflow of a key with a list); the four add up to total. ruleAssisted is the part of compliant and invalid assigned by a virtual tagging or owner rule rather than the resource tag. It comes from each account\'s FOCUS allocation and only measures keys that are also allocation keys (allocationKey false: add it as one). Each account is measured with the policy that applies to it (its client\'s in an MSP); Google Cloud accounts are excluded (dimension_unsupported). Rows for the whole organization and per scope; only account scopes without a filter are measurable. Amounts are in the response "currency": the organization currency at the month-close rate ("approximate" is true), or USD when there was no rate; no field ends in Usd. Requires the reports:read scope and the Business plan.',
+    inputSchema: objectWith({ period: { ...BILLING_PERIOD, description: 'Closed month as YYYY-MM (optional; default the last closed month).' } }, []),
+    argsSchema: z.object({ period: BillingPeriod.optional() }),
+    handler: async ({ period }, config) => apiGet('/v1/finops/tag-coverage', { period }, config),
+  }),
+  // ── Ámbitos y reglas de reparto ────────────────────────────
+  defineTool({
+    name: 'list_finops_scopes',
+    description:
+      'List the scopes the organization defined to follow its spend: each one is some accounts (accountIds null means every account, also those connected later) and at most one filter, by the values of an allocation tag key, by teams or by services (filter null means all the cost of those accounts). kind is product, cost_center, environment or custom; monthlyBudget, when set, is compared with each closed month in the currency it was set in. Definitions only, without cost. Changing scopes stays in the console, the API or Terraform. Requires the allocation:read scope (owner only) and a token that sees the whole organization; scopes and rules are only created on the Business plan.',
+    inputSchema: objectWith({}, []),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/scopes', undefined, config),
+  }),
+  defineTool({
+    name: 'get_allocation_rules',
+    description:
+      'Get the rules that allocate shared costs, in the order they apply (each one allocates what the previous one left): the source pool (a team, or the unallocated cost), the targets (some teams, or all teams with cost), the FinOps Foundation method (fixed with weights that add up to 100, proportional to direct cost, even, or by a business metric cut by team), the months it applies (from, to) and whether it is enabled. Unallocated cost is never spread without a rule. Changing the rules stays in the console, the API or Terraform. Requires the allocation:read scope (owner only) and a token that sees the whole organization; scopes and rules are only created on the Business plan.',
+    inputSchema: objectWith({}, []),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/allocation/rules', undefined, config),
+  }),
+]
+
+/** La dirección de una página privada lleva su token: quien la tenga la abre, así que no entra en el contexto de un modelo. */
+function withoutPrivateLink(page: Record<string, unknown>): Record<string, unknown> {
+  if (page['visibility'] !== 'private') return page
+  const { url: _url, ...rest } = page
+  return rest
+}
+
+/**
+ * Rutas de lectura del OpenAPI que no tienen herramienta, a propósito. El test de cobertura falla si aparece una
+ * ruta de lectura nueva que no esté ni en una herramienta ni aquí: publicar en la API obliga a decidir sobre el MCP.
+ */
+export const EXCLUDED_READ_ROUTES: Record<string, string> = {
+  '/v1/finops/focus/exports/{exportId}': 'Signs download links to billing files (reports:export) and writes an audit entry per call: not a read-only lookup for an assistant.',
+  '/v1/accounts/setup': 'Data to connect a new account (external id, templates): a setup step, not something to query.',
+  '/v1/ai-usage/telemetry': 'Tells an SDK which usage source reports the token; meaningless to an assistant.',
+  '/v1/integrations': 'Jira/Linear configuration, with partially masked tokens: no question needs it in a model context.',
+  '/v1/security/code-fixes':
+    'Input for `iac-cost fix` in CI (open findings with cloud ids, scope security:fix); list_security_findings already returns each finding with its codeFix.',
+  '/v1/monitoring/metrics':
+    'Prometheus text for scrapers, limited to one call every 30 seconds per token: list_monitors and get_monitor_uptime give the same data as JSON.',
+  '/v1/monitoring/services/{serviceId}/health':
+    'health+json for load balancers: a failing service answers 503, which a tool would report as an error. get_monitoring_service returns the same status as JSON.',
+}
+
+export function findTool(name: string): ToolDefinition | undefined {
+  return TOOLS.find((tool) => tool.name === name)
+}

@@ -1,0 +1,256 @@
+# @aaa-sentinel/mcp-server
+
+Lets an AI assistant read your AAA Sentinel data — cloud costs, savings and forecasts, security
+posture, AI spend, uptime monitoring, the autonomous agent and your managed clients — through the
+[Model Context Protocol](https://modelcontextprotocol.io), so you can ask *"which of my AWS
+accounts is bleeding the most money this month, and why"*, *"what is down right now"* or *"how
+much have we spent on AI this month"* in the chat window you already have open instead of a
+dashboard you have to remember to visit.
+
+For example, when you ask *"which account has the most waste right now?"*, the assistant calls
+`list_accounts`, then `get_reports_summary` and `list_findings`, and answers with your own
+figures: which account costs the most, how much of it the open findings could save each month and
+which resources those findings point at. When you ask *"why was checkout failing this
+morning?"*, it calls `list_monitoring_services`, `get_service_history` and `list_monitor_results`
+and tells you when the service went down, when it recovered and which component failed.
+
+## Requirements
+
+- Node.js 20 or newer.
+- An OAuth2 application created in the [developer portal](https://app.aaa-sentinel.com/developer/apps).
+- Scopes depend on what you want the assistant to be able to read — see the table below. Grant
+  only those; the scopes you leave out are simply not reachable from the assistant.
+- A **Pro** plan or above: the API is not available on the free plan. Chargeback, cost anomalies,
+  unit cost, managed clients and the agent need **Business**, and the security tools also need the
+  risk and compliance add-on on the account — the table below says which.
+
+## Configuration
+
+The server speaks stdio: your MCP client launches it as a child process and keeps it alive. All
+clients use the same shape of configuration file.
+
+**Claude Desktop** — `claude_desktop_config.json`
+(`%APPDATA%\Claude` on Windows, `~/Library/Application Support/Claude` on macOS):
+
+```json
+{
+  "mcpServers": {
+    "aaa-sentinel": {
+      "command": "npx",
+      "args": ["--yes", "@aaa-sentinel/mcp-server@latest"],
+      "env": {
+        "AAA_SENTINEL_MCP_CLIENT_ID": "your-client-id",
+        "AAA_SENTINEL_MCP_CLIENT_SECRET": "your-client-secret"
+      }
+    }
+  }
+}
+```
+
+**VS Code** — `.vscode/mcp.json`, using an input so the secret is never written to a file that
+could be committed:
+
+```json
+{
+  "inputs": [
+    { "id": "sentinel-secret", "type": "promptString", "description": "AAA Sentinel client secret", "password": true }
+  ],
+  "servers": {
+    "aaa-sentinel": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["--yes", "@aaa-sentinel/mcp-server@latest"],
+      "env": {
+        "AAA_SENTINEL_MCP_CLIENT_ID": "your-client-id",
+        "AAA_SENTINEL_MCP_CLIENT_SECRET": "${input:sentinel-secret}"
+      }
+    }
+  }
+}
+```
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `AAA_SENTINEL_MCP_CLIENT_ID` | yes | Client ID of the OAuth2 application |
+| `AAA_SENTINEL_MCP_CLIENT_SECRET` | yes | Client secret. Treat it as a password |
+| `AAA_SENTINEL_MCP_BASE_URL` | no | Defaults to `https://api.aaa-sentinel.com`. Must be `https` — the secret is never sent over plain HTTP |
+| `AAA_SENTINEL_MCP_DEBUG` | no | Set to `1` to print one line to stderr per tool call with the number of API requests used so far. Off by default |
+
+If a credential is missing or the base URL is not `https`, the process prints one line to
+**stderr** and exits with code 1. It does not start half-configured: a client that believes it is
+connected to a server that can answer nothing is worse than a client that reports a failure.
+
+## Tools
+
+All of them are **read-only**, and together they cover every read endpoint of the public API
+except four that make no sense in a conversation: the data to connect a new account, the
+telemetry probe used by SDKs, the Jira/Linear configuration (it carries partially masked tokens)
+and the `health+json` endpoint for load balancers — `get_monitoring_service` returns the same
+status as plain JSON.
+
+| Tool | Arguments | Scope | Plan |
+| --- | --- | --- | --- |
+| `list_accounts` | — | `accounts:read` | Pro |
+| `list_scans` | `accountId` | `scans:read` | Pro |
+| `get_scan` | `scanId` | `scans:read` | Pro |
+| `list_findings` | `scanId`, `includeSuppressed?` | `findings:read` | Pro |
+| `get_reports_summary` | `accountId?` | `reports:read` | Pro |
+| `list_finops_kpis` | `accountId?` | `reports:read` | Pro |
+| `list_focus_exports` | — | `reports:read` | Business |
+| `list_savings` | `accountId?`, `type?` | `savings:read` | Pro |
+| `get_chargeback` | `clientId?`, `view?`, `period?` | `reports:read` | Business |
+| `get_dashboard` | `accountId?` | `dashboard:read` | Pro |
+| `get_cost_forecast` | `accountId` | `reports:read` | Pro |
+| `list_cost_anomalies` | `accountId?` | `reports:read` | Business |
+| `get_security_overview` | — | `security:read` | Pro + risk and compliance add-on |
+| `get_security_score` | `accountId` | `security:read` | Pro + risk and compliance add-on |
+| `list_security_findings` | `accountId`, `source?`, `category?` | `security:read` | Pro + risk and compliance add-on |
+| `get_security_critical_changes` | `accountId` | `security:read` | Pro + risk and compliance add-on |
+| `list_security_vulnerabilities` | `accountId` | `security:read` | Pro + risk and compliance add-on |
+| `get_security_tool_spend` | `accountId` | `security:read` | Pro + risk and compliance add-on |
+| `get_security_conformance` | `accountId` or `clientId` | `security:read` | Pro + risk and compliance add-on |
+| `get_security_posture_history` | `accountId` or `clientId`, `days?` | `security:read` | Pro + risk and compliance add-on |
+| `get_security_pillars` | `accountId` | `findings:read` | Pro (security and reliability counts need the risk and compliance add-on) |
+| `list_compliance_questionnaires` | — | `security:read` | Pro |
+| `get_compliance_questionnaire` | `questionnaireId` | `security:read` | Pro |
+| `list_questionnaire_answer_library` | — | `security:read` | Pro |
+| `list_evidence_documents` | — | `security:read` | Pro |
+| `get_account` | `accountId` | `accounts:read` | Pro |
+| `get_account_monthly_costs` | `accountId` | `accounts:read` | Pro |
+| `list_architecture_apps` | `accountId`, `limit?`, `cursor?` | `accounts:read` | Pro |
+| `get_architecture_app` | `accountId`, `appId`, `limit?`, `cursor?` | `accounts:read` | Pro |
+| `get_architecture_graph` | `accountId`, `app?`, `includeNotes?` (team notes, only when the user asks) | `accounts:read` | Pro |
+| `get_cost_history` | `accountId` | `reports:read` | Pro |
+| `get_cost_by_tags` | `accountId` | `reports:read` | Pro |
+| `get_multicloud_report` | — | `reports:read` | Pro |
+| `list_alerts` | `limit?` | `alerts:read` | Pro |
+| `get_alert_policies` | `clientId?`, `accountId?` | `alerts:read` | Pro |
+| `list_disabled_rules` | — | `rules:read` | Pro |
+| `list_business_metrics` | — | `metrics:read` | Business |
+| `get_metric_values` | `metricId`, `billingPeriod` | `metrics:read` | Business |
+| `get_unit_cost` | `metricId`, `billingPeriod` | `metrics:read` | Business |
+| `list_ai_connections` | — | `ai:read` | Pro |
+| `get_ai_usage` | `days?`, `groupBy?` | `ai:read` | Pro |
+| `get_ai_connection_usage` | `connectionId` | `ai:read` | Pro |
+| `list_clients` | — | `clients:read` | Business |
+| `get_client` | `clientId` | `clients:read` | Business |
+| `get_client_billing` | `clientId` | `clients:read` | Business |
+| `get_agent_dashboard` | `clientId?` | `agent:read` | Business |
+| `get_agent_auto_approval` | — | `agent:read` | Business |
+| `list_agent_actions` | `status?`, `accountId?`, `type?`, `limit?`, `cursor?` | `agent:read` | Business |
+| `get_agent_action` | `actionId` | `agent:read` | Business |
+| `list_agent_history` | `status?`, `limit?`, `cursor?` | `agent:read` | Business |
+| `list_agent_schedules` | — | `agent:read` | Business |
+| `get_agent_schedule` | `scheduleId` | `agent:read` | Business |
+| `list_agent_playbooks` | — | `agent:read` | Business |
+| `get_agent_playbook` | `playbookId` | `agent:read` | Business |
+| `list_agent_playbook_templates` | — | `agent:read` | Business |
+| `list_monitors` | `pinned?`, `clientId?` | `monitoring:read` | Pro |
+| `count_monitors_by_client` | — | `monitoring:read` | Pro |
+| `get_monitor` | `monitorId` | `monitoring:read` | Pro |
+| `list_monitor_results` | `monitorId`, `limit?`, `before?` | `monitoring:read` | Pro |
+| `get_monitor_uptime` | `monitorId`, `days?` | `monitoring:read` | Pro |
+| `list_monitoring_services` | — | `monitoring:read` | Pro |
+| `get_monitoring_service` | `serviceId` | `monitoring:read` | Pro |
+| `get_service_history` | `serviceId`, `limit?` | `monitoring:read` | Pro |
+| `list_monitoring_incidents` | `state?`, `monitorId?`, `severity?`, `limit?`, `before?` | `monitoring:read` | Pro |
+| `get_monitoring_incident` | `incidentId` | `monitoring:read` | Pro |
+| `list_status_pages` | — | `monitoring:read` | Pro |
+| `get_status_page` | `pageId` | `monitoring:read` | Pro |
+| `list_deployments` | `service?`, `environment?`, `accountId?`, `monitoringServiceId?`, `from?`, `to?`, `limit?`, `cursor?` | `deployments:read` | Pro |
+| `list_budgets` | — | `budgets:read` | Pro |
+| `get_budget` | `budgetId` | `budgets:read` | Pro |
+| `list_leases` | `env?` | `leases:read` | Pro |
+| `get_lease` | `leaseId` | `leases:read` | Pro |
+| `list_environments` | — | `leases:read` | Pro |
+| `get_environment_cost` | `env` | `leases:read` | Pro |
+| `list_owner_sources` | — | `owners:read` | Business |
+| `get_team_costs` | — | `owners:read` | Business |
+| `get_tag_policy` | `clientId?` | `tagging:read` | Pro |
+| `get_tag_coverage` | `period?` | `reports:read` | Business |
+| `list_finops_scopes` | — | `allocation:read` | Business |
+| `get_allocation_rules` | — | `allocation:read` | Business |
+
+In `list_savings`, `type` is one of `compute`, `storage`, `network`, `database`, `serverless`,
+`governance`; it returns the 50 largest, not paginated (`count` and `hasMore` say whether there are
+more). Amounts: a field ending in `Converted` is always in the organization currency
+(`currency.code`, approximate) and a field ending in `Usd` is always USD. `source` is one of `own`, `corroborated`, `securityhub`, `guardduty`, `defender`,
+`scc`. `billingPeriod` is a month as `YYYY-MM`. The agent `status` filter is one of `proposed`,
+`pending_approval`, `pending_second_approval`, `approved`, `executing`, `completed`, `failed`,
+`cancelled`, `expired`; `pending_approval` also returns the second-approval queue, since both
+wait for a human.
+
+A monitor is `up`, `suspect` or `confirming` (a failure being confirmed from a second region —
+not an outage yet), `down`, or `recovering` (still counted as down until the recovery is
+confirmed). The last result carries a reason code such as `timeout`, `status_mismatch` or
+`queue_dlq_not_empty`; the full list is in the API reference.
+
+The security tools need the risk and compliance add-on enabled on the account (20 €/month per account).
+Without it they answer with `access: "teaser"` and no scan data, so the assistant can tell
+"not enabled" apart from "nothing found".
+
+### Why there is nothing that writes
+
+There is no tool to approve a remediation, launch a playbook, stop an instance, start a security
+scan or enable the (billed) risk and compliance add-on, and that is a
+decision rather than a gap. An MCP server with write access puts a model — with its own idea of
+what is convenient, and a prompt an attacker may have influenced — inside the path that changes
+your infrastructure. Execution stays in the product, where it is gated by approvals, dry runs and
+an audit trail. The assistant reads and reasons; it does not act.
+
+The same reasoning applies to the scopes: an OAuth2 application registered with only
+`accounts:read` and `findings:read` cannot be talked into doing anything else, no matter what the
+conversation contains.
+
+## Rate limits and quota
+
+Calls made through this server count against the same monthly quota and per-minute burst limit as
+any other API client, and they are billed to the same plan. An assistant that loops over every
+account calling `list_findings` will consume quota quickly — the usage page in the portal shows
+the consumption per application, so keep this server on its own OAuth2 application if you want to
+be able to tell its traffic apart from your CI's.
+
+The server holds a single access token in memory, refreshes it a minute before it expires, and
+serialises concurrent refreshes into one request. Every tool costs exactly one API request — none
+of them paginates or fans out — so the burst limit maps directly to tool calls per minute. `429`
+and `5xx` responses are retried with backoff, honouring `Retry-After` unless the server asks for
+more than 10 seconds; when it asks for longer, the error carries the wait so the assistant can
+tell you instead of retrying blindly.
+
+What the numbers above do **not** tell you is how many tools your assistant chains together to
+answer one question — that is decided by the model, not by us, and it is the multiplier that
+decides whether the limit is comfortable. Set `AAA_SENTINEL_MCP_DEBUG=1`, ask a few of your real
+questions, and read the running count from your client's MCP log:
+
+```
+[mcp] list_accounts — API requests: 1 in the last 60s, 1 total (tokens: 1)
+[mcp] list_findings — API requests: 2 in the last 60s, 2 total (tokens: 1)
+```
+
+The first number is the one to watch: it is counted over a rolling minute, which is the same
+unit as the burst limit, so you can compare it with your plan without doing arithmetic.
+
+## Troubleshooting
+
+**The client shows the server as failed and there is no output.** Look at your client's MCP log,
+not at stdout: stdout carries only protocol messages, so every diagnostic goes to stderr. The
+usual cause is a missing `AAA_SENTINEL_MCP_CLIENT_ID` or `AAA_SENTINEL_MCP_CLIENT_SECRET`.
+
+**Tools appear but every call answers with an error mentioning HTTP 403.** The OAuth2 application
+does not have the scope that tool needs, or your plan does not include it. Scopes are fixed when
+the application is created — register a new one rather than trying to widen the old one.
+
+**A tool answers with HTTP 429.** You reached the per-minute burst limit of your plan. The error
+states how many seconds are left; it clears on its own, and asking the assistant to work over
+fewer accounts at a time is usually enough.
+
+## About AAA Sentinel
+
+AAA Sentinel is a SaaS platform that controls AWS, Azure and Google Cloud costs, AI tool spend, cloud account security and compliance, and the monitoring of serverless APIs, queues and flows. It is for the platform, FinOps, security and finance teams that run their company's cloud, and for MSPs that run their clients' clouds.
+
+Website: <https://app.aaa-sentinel.com/en> · Public MCP server documentation: <https://app.aaa-sentinel.com/en/docs#mcp>
+
+## License
+
+MIT — see [LICENSE](LICENSE). The licence covers this client only; access to the API is governed by
+the terms of service at <https://app.aaa-sentinel.com>.
