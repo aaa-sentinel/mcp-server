@@ -83,9 +83,18 @@ connected to a server that can answer nothing is worse than a client that report
 ## Tools
 
 All of them are **read-only**, and together they cover every read endpoint of the public API
-except four that make no sense in a conversation: the data to connect a new account, the
-telemetry probe used by SDKs, the Jira/Linear configuration (it carries partially masked tokens)
-and the `health+json` endpoint for load balancers — `get_monitoring_service` returns the same
+except these seven, which make no sense in a conversation:
+
+- `/v1/accounts/setup`: the data to connect a new account.
+- `/v1/ai-usage/telemetry`: the probe SDKs use to learn which usage source reports the token.
+- `/v1/integrations`: the Jira/Linear configuration, which carries partially masked tokens.
+- `/v1/finops/focus/exports/{exportId}`: signs download links to billing files and writes an audit
+  entry per call.
+- `/v1/security/code-fixes`: input for `iac-cost fix` in CI; `list_security_findings` already
+  returns each finding with its fix.
+- `/v1/monitoring/metrics`: Prometheus text for scrapers; `list_monitors` and `get_monitor_uptime`
+  give the same data as JSON.
+- `/v1/monitoring/services/{serviceId}/health`: the `health+json` endpoint for load balancers — `get_monitoring_service` returns the same
 status as plain JSON.
 
 | Tool | Arguments | Scope | Plan |

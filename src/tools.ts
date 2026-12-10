@@ -4,8 +4,8 @@
 //  Todas de sólo lectura. Un servidor MCP que exponga escritura —aprobar una
 //  acción, lanzar un playbook, apagar una instancia— mete un agente ajeno,
 //  con su propia idea de lo que conviene, dentro del camino de remediación.
-//  Nuestra ventaja de venta es que ejecutamos nosotros; eso no se delega en
-//  esta primera versión. Cada herramienta llama a un endpoint YA publicado
+//  Las acciones las ejecuta AAA Sentinel con su aprobación y su registro; no se
+//  delegan en el asistente. Cada herramienta llama a un endpoint YA publicado
 //  en `docs/api/openapi.yaml` — no se añade superficie nueva, sólo un cliente
 //  nuevo para la que ya existe.
 //
@@ -914,7 +914,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_budgets',
     description:
-      'List the organization\'s cloud budgets with their status this month: monthly amount and currency, scope (whole organization, one account, one billing service, or one MSP client with all its accounts), spend so far, the month at the current pace ("forecast"), percent used and state (ok, warning, over, no_data, estimated). Spend comes from the daily cost scan; amount, spentToDate and forecast are in each budget\'s own "currency", fixed when it was created and possibly different from the organization currency in the top-level currency object, and "approximate" is true when they were converted from USD; spentToDateUsd and forecastUsd are USD. Use it to answer "are we within budget this month". Requires the budgets:read scope.',
+      'List the organization\'s cloud budgets with their status this month: monthly amount and currency, scope (whole organization, one account, one billing service, one MSP client with all its accounts, or one FinOps practice scope with its accounts as the scope is defined at each evaluation; status.scopeIssue is missing or filtered when that scope was deleted or now filters by a dimension, and the state is then no_data; the top-level finopsScopes list gives the name of each scope), spend so far, the month at the current pace ("forecast"), percent used and state (ok, warning, over, no_data, estimated). Spend comes from the daily cost scan; amount, spentToDate and forecast are in each budget\'s own "currency", fixed when it was created and possibly different from the organization currency in the top-level currency object, and "approximate" is true when they were converted from USD; spentToDateUsd and forecastUsd are USD. Use it to answer "are we within budget this month". Requires the budgets:read scope.',
     inputSchema: { type: 'object', properties: {} },
     argsSchema: z.object({}),
     handler: async (_args, config) => apiGet('/v1/budgets', undefined, config),

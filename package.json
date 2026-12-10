@@ -1,6 +1,6 @@
 {
   "name": "@aaa-sentinel/mcp-server",
-  "version": "0.28.4",
+  "version": "0.28.5",
   "mcpName": "com.aaa-sentinel/mcp-server",
   "description": "Read-only MCP server for AAA Sentinel: query cloud costs, savings, security posture, AI spend, uptime monitoring, the remediation agent and managed clients from an AI assistant",
   "license": "MIT",
@@ -23,6 +23,10 @@
   ],
   "publishConfig": {
     "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aaa-sentinel/mcp-server.git"
   },
   "homepage": "https://app.aaa-sentinel.com/en/docs#mcp",
   "bugs": {

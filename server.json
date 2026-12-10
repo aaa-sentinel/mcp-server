@@ -3,13 +3,18 @@
   "name": "com.aaa-sentinel/mcp-server",
   "title": "AAA Sentinel",
   "description": "Read-only MCP server for AAA Sentinel: cloud costs, security posture, AI spend and uptime.",
+  "repository": {
+    "url": "https://github.com/aaa-sentinel/mcp-server",
+    "source": "github",
+    "id": "1491408364"
+  },
   "websiteUrl": "https://app.aaa-sentinel.com/en/docs#mcp",
-  "version": "0.28.4",
+  "version": "0.28.5",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@aaa-sentinel/mcp-server",
-      "version": "0.28.4",
+      "version": "0.28.5",
       "transport": {
         "type": "stdio"
       },
