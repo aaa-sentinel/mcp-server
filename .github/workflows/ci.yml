@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --no-fund
+      - run: npx tsc -p tsconfig.json
+      - run: npx vitest run
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        if: matrix.node == 24
+        with:
+          name: dist
+          path: |
+            dist/cli.js
+            package.json
+
+  smoke:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+      - name: initialize and tools/list over stdio, without real credentials
+        env:
+          AAA_SENTINEL_MCP_CLIENT_ID: placeholder
+          AAA_SENTINEL_MCP_CLIENT_SECRET: placeholder
+        run: |
+          {
+            echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+            echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+            sleep 5
+          } | timeout 30 node dist/cli.js > out.jsonl || true
+          grep -q '"serverInfo"' out.jsonl
+          grep -q '"name":"list_accounts"' out.jsonl
