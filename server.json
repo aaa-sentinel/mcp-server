@@ -9,12 +9,12 @@
     "id": "1491408364"
   },
   "websiteUrl": "https://app.aaa-sentinel.com/en/docs#mcp",
-  "version": "0.28.5",
+  "version": "0.28.6",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@aaa-sentinel/mcp-server",
-      "version": "0.28.5",
+      "version": "0.28.6",
       "transport": {
         "type": "stdio"
       },
