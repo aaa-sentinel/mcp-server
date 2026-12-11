@@ -242,13 +242,24 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_planned_changes',
     description:
-      'List the planned changes the forecast takes into account: spend changes the trend cannot see coming, per account, each with a signed monthly amount (positive when spend goes up), a first month and a last month (endMonth null when open-ended). kind is migration, launch, contract_end or other when the team wrote it by hand, or iac when `iac-cost deployment record --forecast` added it: one per account and deployment month, the sum of the estimated monthly cost change of the Terraform plans applied that month, from the following month on. get_cost_forecast removes them from the history months they cover and adds them to the forecast months they cover. monthlyAmount is in the own "currency" of the change (the organization currency when it was written, USD for iac); monthlyAmountUsd is USD at the latest published rate, or null when there is no rate for that currency and the change is not applied. Use it to explain why a forecast differs from the trend. Requires the reports:read scope and the Pro plan or above.',
+      'List the planned changes the forecast takes into account: spend changes the trend cannot see coming, per account, each with a signed monthly amount (positive when spend goes up), a first month and a last month (endMonth null when open-ended). kind is migration, launch, contract_end or other when the team wrote it by hand, or iac when `iac-cost deployment record --forecast` added it: one per account and deployment month, the sum of the estimated monthly cost change of the Terraform plans applied that month, from the following month on. get_cost_forecast removes them from the history months they cover and adds them to the forecast months they cover; an open-ended change that started on or before the first history month the forecast reads is not applied, because the trend already includes it. monthlyAmount is in the own "currency" of the change (the organization currency when it was written, USD for iac); monthlyAmountUsd is USD at the latest published rate, or null when there is no rate for that currency and the change is not applied. Use it to explain why a forecast differs from the trend. Requires the reports:read scope and the Pro plan or above.',
     inputSchema: {
       type: 'object',
       properties: { accountId: { type: 'string', description: 'Restrict the list to one account (optional), as returned by list_accounts.' } },
     },
     argsSchema: z.object({ accountId: z.string().min(1).optional() }),
     handler: async ({ accountId }, config) => apiGet('/v1/finops/planned-changes', { accountId }, config),
+  }),
+  defineTool({
+    name: 'get_forecast_accuracy',
+    description:
+      'Get how accurate past forecasts were, for the last 12 closed months: each month\'s actual spend against what each saved forecast said about it, the trend line made 1 to 3 months earlier and the seasonal model 1 to 12 months earlier (saved forecasts are the trend alone, without planned changes, and only those with the same cost criteria as the actual count). One series per model and horizon: points with actualUsd, predictedUsd, variance as the FinOps Foundation percentage (forecast - actual) / forecast, positive when the forecast was too high, and meetsTarget against the organization variance target (target, null when not set; reference holds the Foundation Crawl/Walk/Run sample goals), plus meanAbsVariance, bias (signed mean) and monthsMeetingTarget. With several accounts, forecast and actual are summed per month before dividing; without accountId, accounts lists each account\'s 1-month trend-line accuracy, worst first. series is empty until a month with a saved forecast closes. actualUsd and predictedUsd are USD; actual and predicted are the same amounts in the organization currency. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Restrict to one account (optional), as returned by list_accounts.' } },
+    },
+    argsSchema: z.object({ accountId: z.string().min(1).optional() }),
+    handler: async ({ accountId }, config) => apiGet('/v1/finops/forecast-accuracy', { accountId }, config),
   }),
   defineTool({
     name: 'list_cost_anomalies',

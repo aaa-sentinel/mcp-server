@@ -111,6 +111,7 @@ status as plain JSON.
 | `get_dashboard` | `accountId?` | `dashboard:read` | Pro |
 | `get_cost_forecast` | `accountId` | `reports:read` | Pro |
 | `list_planned_changes` | `accountId?` | `reports:read` | Pro |
+| `get_forecast_accuracy` | `accountId?` | `reports:read` | Pro |
 | `list_cost_anomalies` | `accountId?` | `reports:read` | Business |
 | `get_security_overview` | — | `security:read` | Pro + risk and compliance add-on |
 | `get_security_score` | `accountId` | `security:read` | Pro + risk and compliance add-on |
