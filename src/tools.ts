@@ -240,6 +240,17 @@ export const TOOLS: ToolDefinition[] = [
       apiGet(`/v1/reports/forecast/${encodeURIComponent(accountId)}`, undefined, config),
   }),
   defineTool({
+    name: 'list_planned_changes',
+    description:
+      'List the planned changes the forecast takes into account: spend changes the trend cannot see coming, per account, each with a signed monthly amount (positive when spend goes up), a first month and a last month (endMonth null when open-ended). kind is migration, launch, contract_end or other when the team wrote it by hand, or iac when `iac-cost deployment record --forecast` added it: one per account and deployment month, the sum of the estimated monthly cost change of the Terraform plans applied that month, from the following month on. get_cost_forecast removes them from the history months they cover and adds them to the forecast months they cover. monthlyAmount is in the own "currency" of the change (the organization currency when it was written, USD for iac); monthlyAmountUsd is USD at the latest published rate, or null when there is no rate for that currency and the change is not applied. Use it to explain why a forecast differs from the trend. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: {
+      type: 'object',
+      properties: { accountId: { type: 'string', description: 'Restrict the list to one account (optional), as returned by list_accounts.' } },
+    },
+    argsSchema: z.object({ accountId: z.string().min(1).optional() }),
+    handler: async ({ accountId }, config) => apiGet('/v1/finops/planned-changes', { accountId }, config),
+  }),
+  defineTool({
     name: 'list_cost_anomalies',
     description:
       'List cost anomalies (spikes, sudden drops, new services) with their severity and impact, optionally for one account. Amounts are per day: each anomaly compares the last measured day of spend with the usual spend for that kind of day: the median of the same weekday over the previous 4 weeks or, when those days disagree, of the previous weekdays or weekend days (period is "day"); accounts with fewer than 7 days of history are not judged. A drop is only reported when it lasts two days, and the id stays the same while the episode lasts. previousCost, currentCost, absoluteChange and summary.totalImpact are USD; previousCostConverted, currentCostConverted, absoluteChangeConverted and totalImpactConverted are in the organization currency (currency.code), at the current rate. Requires the reports:read scope and the Business plan.',
