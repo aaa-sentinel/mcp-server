@@ -936,7 +936,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_budgets',
     description:
-      'List the organization\'s cloud budgets with their status this month: monthly amount and currency, scope (whole organization, one account, one billing service, one MSP client with all its accounts, or one FinOps practice scope with its accounts as the scope is defined at each evaluation; status.scopeIssue is missing or filtered when that scope was deleted or now filters by a dimension, and the state is then no_data; the top-level finopsScopes list gives the name of each scope), spend so far, the month at the current pace ("forecast"), percent used and state (ok, warning, over, no_data, estimated). Spend comes from the daily cost scan; amount, spentToDate and forecast are in each budget\'s own "currency", fixed when it was created and possibly different from the organization currency in the top-level currency object, and "approximate" is true when they were converted from USD; spentToDateUsd and forecastUsd are USD. Use it to answer "are we within budget this month". Requires the budgets:read scope.',
+      'List the organization\'s cloud budgets with their status this month: fixed monthly amount, monthAmount (the amount that applies this month: the one of the approved annual plan when there is one; status and alerts use it) and currency, scope (whole organization, one account, one billing service, one MSP client with all its accounts, or one FinOps practice scope with its accounts as the scope is defined at each evaluation; status.scopeIssue is missing or filtered when that scope was deleted or now filters by a dimension, and the state is then no_data; the top-level finopsScopes list gives the name of each scope), spend so far, the month at the current pace ("forecast"), percent used and state (ok, warning, over, no_data, estimated). Spend comes from the daily cost scan; amount, monthAmount, spentToDate and forecast are in each budget\'s own "currency", fixed when it was created and possibly different from the organization currency in the top-level currency object, and "approximate" is true when they were converted from USD; spentToDateUsd and forecastUsd are USD. Use it to answer "are we within budget this month". Requires the budgets:read scope.',
     inputSchema: { type: 'object', properties: {} },
     argsSchema: z.object({}),
     handler: async (_args, config) => apiGet('/v1/budgets', undefined, config),
@@ -944,7 +944,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'get_budget',
     description:
-      'Get one budget by id with its status this month and the last six months of budget vs actual. Each history month has the amount the budget had that month (amountIsCurrent is true when it was not saved and today\'s amount is shown), spentToDate from the cloud cost APIs (estimatedAccounts counts accounts whose cost is an estimate; previousCriteria marks months read with an older cost criteria) and, for closed months only, forecast (the linear forecast saved the month before, cost API basis) plus billed and effective from FOCUS exports. billed and effective are null unless focusStatus is ok, meaning every account with spend in scope has a usable FOCUS record; they are never filled in from the cost API. The current month has focusStatus open_month. amount, spentToDate, forecast and the history amounts are in the budget\'s own "currency", fixed when it was created, which can differ from the organization currency in the top-level currency object; spentToDateUsd and forecastUsd are USD. Requires the budgets:read scope.',
+      'Get one budget by id with its status this month and the last six months of budget vs actual. monthAmount is the amount that applies this month: the one of the approved annual plan (get_budget_plan) when there is one, otherwise the fixed amount. Each history month has the amount the budget had that month (amountIsCurrent is true when it was not saved and today\'s amount is shown), spentToDate from the cloud cost APIs (estimatedAccounts counts accounts whose cost is an estimate; previousCriteria marks months read with an older cost criteria) and, for closed months only, forecast (the linear forecast saved the month before, cost API basis) plus billed and effective from FOCUS exports. billed and effective are null unless focusStatus is ok, meaning every account with spend in scope has a usable FOCUS record; they are never filled in from the cost API. The current month has focusStatus open_month. amount, monthAmount, spentToDate, forecast and the history amounts are in the budget\'s own "currency", fixed when it was created, which can differ from the organization currency in the top-level currency object; spentToDateUsd and forecastUsd are USD. Requires the budgets:read scope.',
     inputSchema: {
       type: 'object',
       properties: { budgetId: { type: 'string', description: 'Budget identifier (bud_…), as returned by list_budgets.' } },
@@ -952,6 +952,21 @@ export const TOOLS: ToolDefinition[] = [
     },
     argsSchema: z.object({ budgetId: z.string().min(1) }),
     handler: async ({ budgetId }, config) => apiGet(`/v1/budgets/${encodeURIComponent(budgetId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_budget_plan',
+    description:
+      'Get the annual plan of one budget for one year: twelve amounts, January to December. plan.draft is what is waiting for approval and changes nothing yet; plan.approved is what applies, replacing the fixed amount (fixedAmount) month by month in the status, the alerts, the history and the CI check; plan is null when nothing was prepared. Only a person with the Finance or Owner role can approve a draft, in the console. proposal suggests amounts for the months that have not started, from the forecasts saved for the accounts in scope (source seasonal, linear or mixed; planned changes are not included; accountsWithout counts accounts with no forecast, so the proposal falls short); proposal.unavailable says why there is none (service: budgets on one service have no proposal). Every amount is in the budget\'s own "currency", fixed when it was created, which can differ from the organization currency. Use it to answer "what is the budget for next year" or "is the annual plan approved". Requires the budgets:read scope.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        budgetId: { type: 'string', description: 'Budget identifier (bud_…), as returned by list_budgets.' },
+        year: { type: 'string', pattern: '^\\d{4}$', description: 'Year of the plan, as YYYY. Only the current and the next year can be prepared; past ones can be read.' },
+      },
+      required: ['budgetId', 'year'],
+    },
+    argsSchema: z.object({ budgetId: z.string().min(1), year: z.string().regex(/^\d{4}$/) }),
+    handler: async ({ budgetId, year }, config) => apiGet(`/v1/budgets/${encodeURIComponent(budgetId)}/plans/${year}`, undefined, config),
   }),
   // ── Entornos efímeros (leases) ─────────────────────────────
   defineTool({

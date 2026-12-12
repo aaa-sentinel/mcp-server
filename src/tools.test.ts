@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son ochenta y dos, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(82)
+  it('son ochenta y tres, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(83)
   })
 
   it('cada nombre es único', () => {
@@ -207,7 +207,7 @@ describe('divisa de los importes en las descripciones', () => {
     'get_account_monthly_costs', 'list_architecture_apps', 'get_architecture_app', 'get_architecture_graph', 'get_cost_history',
     'get_cost_by_tags', 'get_multicloud_report', 'get_unit_cost', 'list_ai_connections', 'get_ai_usage', 'get_ai_connection_usage',
     'get_client_billing', 'get_agent_dashboard', 'get_agent_auto_approval', 'list_agent_actions', 'get_agent_action', 'list_agent_history',
-    'list_monitoring_incidents', 'get_monitoring_incident', 'list_budgets', 'get_budget', 'list_leases', 'get_lease',
+    'list_monitoring_incidents', 'get_monitoring_incident', 'list_budgets', 'get_budget', 'get_budget_plan', 'list_leases', 'get_lease',
     'list_environments', 'get_environment_cost', 'list_owner_sources', 'get_team_costs',
   ]
 
@@ -330,6 +330,8 @@ describe('herramientas nuevas: lo que no es una llamada directa', () => {
     const id = 'bud_' + 'a'.repeat(32)
     expect(await urlOf('get_budget', { budgetId: id })).toBe('/v1/budgets/' + id)
     expect(await urlOf('get_budget', { budgetId: '../x' })).toBe('/v1/budgets/..%2Fx')
+    expect(await urlOf('get_budget_plan', { budgetId: id, year: '2027' })).toBe('/v1/budgets/' + id + '/plans/2027')
+    expect(findTool('get_budget_plan')!.argsSchema.safeParse({ budgetId: id, year: '2027/approve' }).success).toBe(false)
   })
 
   it('list_leases filtra por entorno, get_lease y get_environment_cost no se salen de su ruta', async () => {

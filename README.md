@@ -171,6 +171,7 @@ status as plain JSON.
 | `list_deployments` | `service?`, `environment?`, `accountId?`, `monitoringServiceId?`, `from?`, `to?`, `limit?`, `cursor?` | `deployments:read` | Pro |
 | `list_budgets` | — | `budgets:read` | Pro |
 | `get_budget` | `budgetId` | `budgets:read` | Pro |
+| `get_budget_plan` | `budgetId`, `year` | `budgets:read` | Pro |
 | `list_leases` | `env?` | `leases:read` | Pro |
 | `get_lease` | `leaseId` | `leases:read` | Pro |
 | `list_environments` | — | `leases:read` | Pro |
