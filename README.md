@@ -136,7 +136,7 @@ status as plain JSON.
 | `get_multicloud_report` | — | `reports:read` | Pro |
 | `list_alerts` | `limit?` | `alerts:read` | Pro |
 | `get_alert_policies` | `clientId?`, `accountId?` | `alerts:read` | Pro |
-| `list_disabled_rules` | — | `rules:read` | Pro |
+| `list_disabled_rules` | `clientId?` | `rules:read` | Pro |
 | `list_business_metrics` | — | `metrics:read` | Business |
 | `get_metric_values` | `metricId`, `billingPeriod` | `metrics:read` | Business |
 | `get_unit_cost` | `metricId`, `billingPeriod` | `metrics:read` | Business |
