@@ -444,7 +444,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_evidence_documents',
     description:
-      'List the evidence archive that backs questionnaire answers (policies, certificates, reports): docId, name, kind, size, description, ownerUserId, expiresAt (date, null if it never expires), status (uploading, scanning, clean, unscanned when the malware scan could not read it, infected when it was deleted), sha256, uploadedAt and uploadedBy, plus usage (bytes and documents used, plan space and maximum file size). Only metadata: documents are uploaded and downloaded in the app. Requires the security:read scope and the Pro plan or above.',
+      'List the evidence archive that backs questionnaire answers (policies, certificates, reports): docId, name, kind, size, description, ownerUserId, expiresAt (date, null if it never expires), status (uploading, scanning, clean, unscanned when the malware scan could not read it, infected when it was deleted), sha256, uploadedAt and uploadedBy, version and previousVersions (a document keeps its docId when a new version replaces it; previousVersions keeps the number, name, sha256, uploadedAt, uploadedBy, replacedAt and status of the replaced ones, not their files), plus usage (bytes and documents used, plan space and maximum file size). Only metadata: documents are uploaded and downloaded in the app. Requires the security:read scope and the Pro plan or above.',
     inputSchema: objectWith({}),
     argsSchema: z.object({}),
     handler: async (_args, config) => apiGet('/v1/security/evidence', undefined, config),
