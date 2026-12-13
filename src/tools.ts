@@ -416,7 +416,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_compliance_questionnaires',
     description:
-      'List the organization compliance questionnaires (insurance and vendor templates, ENS, NIS2, ISO 27001, SOC 2, DORA, and customer questionnaires pasted or imported), without their questions: questionnaireId, name, source, templateId, questionCount, status, requester, dueDate and submissions (Business), createdAt and updatedAt. evidenceAvailable is true when some account has the risk and compliance add-on, which is what gives answers platform evidence. Questionnaires are created and answered in the app. Requires the security:read scope, the Pro plan or above and a key that is not limited to some accounts.',
+      'List the organization compliance questionnaires (insurance and vendor templates, ENS, NIS2, ISO 27001, SOC 2, DORA, and customer questionnaires pasted or imported), without their questions: questionnaireId, name, source, templateId, questionCount, progress (approved answers over applicable questions, null when they could not be counted), status, requester, dueDate and submissions (Business), createdAt and updatedAt. evidenceAvailable is true when some account has the risk and compliance add-on, which is what gives answers platform evidence. Questionnaires are created and answered in the app. Requires the security:read scope, the Pro plan or above and a key that is not limited to some accounts.',
     inputSchema: objectWith({}),
     argsSchema: z.object({}),
     handler: async (_args, config) => apiGet('/v1/security/questionnaires', undefined, config),
