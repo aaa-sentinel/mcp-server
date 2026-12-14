@@ -60,6 +60,7 @@ describe('herramientas de seguridad y de informes', () => {
     ['get_cost_forecast', { accountId: 'acc 1' }, '/v1/reports/forecast/acc%201'],
     ['list_planned_changes', {}, '/v1/finops/planned-changes'],
     ['get_forecast_accuracy', { accountId: 'acc-1' }, '/v1/finops/forecast-accuracy?accountId=acc-1'],
+    ['get_forecast_accuracy', { by: 'scope' }, '/v1/finops/forecast-accuracy?by=scope'],
     ['list_cost_anomalies', { accountId: 'acc-1' }, '/v1/reports/anomalies?accountId=acc-1'],
     ['list_architecture_apps', { accountId: 'acc 1', limit: 50 }, '/v1/architecture/accounts/acc%201/apps?limit=50'],
     ['get_architecture_app', { accountId: 'acc-1', appId: 'unassigned', cursor: 'c1' }, '/v1/architecture/accounts/acc-1/apps/unassigned?cursor=c1'],

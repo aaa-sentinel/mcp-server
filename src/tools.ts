@@ -253,13 +253,16 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'get_forecast_accuracy',
     description:
-      'Get how accurate past forecasts were, for the last 12 closed months: each month\'s actual spend against what each saved forecast said about it, the trend line made 1 to 3 months earlier and the seasonal model 1 to 12 months earlier (saved forecasts are the trend alone, without planned changes, and only those with the same cost criteria as the actual count). One series per model and horizon: points with actualUsd, predictedUsd, variance as the FinOps Foundation percentage (forecast - actual) / forecast, positive when the forecast was too high, and meetsTarget against the organization variance target (target, null when not set; reference holds the Foundation Crawl/Walk/Run sample goals), plus meanAbsVariance, bias (signed mean) and monthsMeetingTarget. With several accounts, forecast and actual are summed per month before dividing; without accountId, accounts lists each account\'s 1-month trend-line accuracy, worst first. series is empty until a month with a saved forecast closes. actualUsd and predictedUsd are USD; actual and predicted are the same amounts in the organization currency. Requires the reports:read scope and the Pro plan or above.',
+      'Get how accurate past forecasts were, for the last 12 closed months: actual spend against what each saved forecast said, as the trend line made 1 to 3 months earlier and the seasonal model 1 to 12 months earlier (the trend alone, without planned changes). To explain a deviation pass by: service, usage or scope; then detail lists, for the 1-month trend line, up to 20 parts with the largest money gap first, and series and accounts come empty. differenceUsd is forecast minus actual (negative: more was spent than forecast; for usage, valued at list price), rest and total make services add up, and a part nobody forecast has predictedUsd 0 and variance null. usage compares quantities in unit (AWS and Azure). scope covers the whole organization, so do not pass accountId; restricted true means this user cannot see it. detail.month is null until a month with a saved forecast is measured, some days after it closes (pendingMonth). Without by: one series per model and horizon, with variance as the FinOps Foundation percentage (forecast - actual) / forecast, positive when the forecast was too high, meetsTarget against the organization target (target, null when not set), meanAbsVariance, bias and monthsMeetingTarget; without accountId, accounts ranks each account, worst first. actualUsd, predictedUsd and differenceUsd are USD; actual, predicted and difference are the same amounts in the organization currency. Requires the reports:read scope and the Pro plan; usage and scope need Business (planRequired says so).',
     inputSchema: {
       type: 'object',
-      properties: { accountId: { type: 'string', description: 'Restrict to one account (optional), as returned by list_accounts.' } },
+      properties: {
+        accountId: { type: 'string', description: 'Restrict to one account (optional), as returned by list_accounts. Not with by=scope.' },
+        by: { type: 'string', enum: ['service', 'usage', 'scope'], description: 'Split the last closed month to see where the deviation comes from (optional).' },
+      },
     },
-    argsSchema: z.object({ accountId: z.string().min(1).optional() }),
-    handler: async ({ accountId }, config) => apiGet('/v1/finops/forecast-accuracy', { accountId }, config),
+    argsSchema: z.object({ accountId: z.string().min(1).optional(), by: z.enum(['service', 'usage', 'scope']).optional() }),
+    handler: async ({ accountId, by }, config) => apiGet('/v1/finops/forecast-accuracy', { accountId, by }, config),
   }),
   defineTool({
     name: 'list_cost_anomalies',
