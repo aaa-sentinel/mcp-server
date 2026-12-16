@@ -112,15 +112,16 @@ status as plain JSON.
 | `get_cost_forecast` | `accountId` | `reports:read` | Pro |
 | `list_planned_changes` | `accountId?` | `reports:read` | Pro |
 | `get_forecast_accuracy` | `accountId?`, `by?` | `reports:read` | Pro (`by=usage` and `by=scope`: Business) |
+| `get_invoice_reconciliation` | `period?` | `reports:read` | Business |
 | `list_cost_anomalies` | `accountId?` | `reports:read` | Business |
-| `get_security_overview` | — | `security:read` | Pro + risk and compliance add-on |
-| `get_security_score` | `accountId` | `security:read` | Pro + risk and compliance add-on |
-| `list_security_findings` | `accountId`, `source?`, `category?` | `security:read` | Pro + risk and compliance add-on |
-| `get_security_critical_changes` | `accountId` | `security:read` | Pro + risk and compliance add-on |
-| `list_security_vulnerabilities` | `accountId` | `security:read` | Pro + risk and compliance add-on |
-| `get_security_tool_spend` | `accountId` | `security:read` | Pro + risk and compliance add-on |
-| `get_security_conformance` | `accountId` or `clientId` | `security:read` | Pro + risk and compliance add-on |
-| `get_security_posture_history` | `accountId` or `clientId`, `days?` | `security:read` | Pro + risk and compliance add-on |
+| `get_security_overview` | — | `security:read` | Pro (accounts without the risk and compliance add-on come back as `teaser`, with no data) |
+| `get_security_score` | `accountId` | `security:read` | Pro (without the add-on: `teaser`, no data) |
+| `list_security_findings` | `accountId`, `source?`, `category?` | `security:read` | Pro (without the add-on: `teaser`, empty list) |
+| `get_security_critical_changes` | `accountId` | `security:read` | Pro (without the add-on: empty list) |
+| `list_security_vulnerabilities` | `accountId` | `security:read` | Pro (without the add-on: `teaser`, empty list) |
+| `get_security_tool_spend` | `accountId` | `security:read` | Pro + risk and compliance add-on (402 `SECURITY_ADDON_INACTIVE` without it) |
+| `get_security_conformance` | `accountId` or `clientId` | `security:read` | Pro + risk and compliance add-on (402 `SECURITY_ADDON_INACTIVE` without it) |
+| `get_security_posture_history` | `accountId` or `clientId`, `days?` | `security:read` | Pro (without the add-on: `teaser`, no points) |
 | `get_security_pillars` | `accountId` | `findings:read` | Pro (security and reliability counts need the risk and compliance add-on) |
 | `list_compliance_questionnaires` | — | `security:read` | Pro |
 | `get_compliance_questionnaire` | `questionnaireId` | `security:read` | Pro |
@@ -146,6 +147,7 @@ status as plain JSON.
 | `list_clients` | — | `clients:read` | Business |
 | `get_client` | `clientId` | `clients:read` | Business |
 | `get_client_billing` | `clientId` | `clients:read` | Business |
+| `get_client_closed_billing` | `clientId`, `period?` | `clients:read` | Business |
 | `get_agent_dashboard` | `clientId?` | `agent:read` | Business |
 | `get_agent_auto_approval` | — | `agent:read` | Business |
 | `list_agent_actions` | `status?`, `accountId?`, `type?`, `limit?`, `cursor?` | `agent:read` | Business |

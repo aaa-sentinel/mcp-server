@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son ochenta y tres, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(83)
+  it('son ochenta y cinco, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(85)
   })
 
   it('cada nombre es único', () => {
@@ -61,6 +61,10 @@ describe('herramientas de seguridad y de informes', () => {
     ['list_planned_changes', {}, '/v1/finops/planned-changes'],
     ['get_forecast_accuracy', { accountId: 'acc-1' }, '/v1/finops/forecast-accuracy?accountId=acc-1'],
     ['get_forecast_accuracy', { by: 'scope' }, '/v1/finops/forecast-accuracy?by=scope'],
+    ['get_invoice_reconciliation', {}, '/v1/finops/invoices'],
+    ['get_invoice_reconciliation', { period: '2026-11' }, '/v1/finops/invoices?period=2026-11'],
+    ['get_client_closed_billing', { clientId: 'cl 1' }, '/v1/finops/clients/cl%201/billing'],
+    ['get_client_closed_billing', { clientId: 'cl-1', period: '2026-10' }, '/v1/finops/clients/cl-1/billing?period=2026-10'],
     ['list_cost_anomalies', { accountId: 'acc-1' }, '/v1/reports/anomalies?accountId=acc-1'],
     ['list_architecture_apps', { accountId: 'acc 1', limit: 50 }, '/v1/architecture/accounts/acc%201/apps?limit=50'],
     ['get_architecture_app', { accountId: 'acc-1', appId: 'unassigned', cursor: 'c1' }, '/v1/architecture/accounts/acc-1/apps/unassigned?cursor=c1'],
@@ -207,7 +211,7 @@ describe('divisa de los importes en las descripciones', () => {
     'get_cost_forecast', 'list_planned_changes', 'get_forecast_accuracy', 'list_cost_anomalies', 'list_security_findings', 'get_security_tool_spend', 'get_security_posture_history',
     'get_account_monthly_costs', 'list_architecture_apps', 'get_architecture_app', 'get_architecture_graph', 'get_cost_history',
     'get_cost_by_tags', 'get_multicloud_report', 'get_unit_cost', 'list_ai_connections', 'get_ai_usage', 'get_ai_connection_usage',
-    'get_client_billing', 'get_agent_dashboard', 'get_agent_auto_approval', 'list_agent_actions', 'get_agent_action', 'list_agent_history',
+    'get_client_billing', 'get_client_closed_billing', 'get_invoice_reconciliation', 'get_agent_dashboard', 'get_agent_auto_approval', 'list_agent_actions', 'get_agent_action', 'list_agent_history',
     'list_monitoring_incidents', 'get_monitoring_incident', 'list_budgets', 'get_budget', 'get_budget_plan', 'list_leases', 'get_lease',
     'list_environments', 'get_environment_cost', 'list_owner_sources', 'get_team_costs',
   ]
