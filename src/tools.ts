@@ -273,6 +273,14 @@ export const TOOLS: ToolDefinition[] = [
     handler: async ({ period }, config) => apiGet('/v1/finops/invoices', { period }, config),
   }),
   defineTool({
+    name: 'get_technology_costs',
+    description:
+      'Get the cost of the last six closed months split by technology: cloud (connected AWS, Azure and Google Cloud accounts; AI billed by the cloud such as Bedrock is here), ai (connected AI providers) and sources (other cost sources added in the console from FOCUS files or an S3 bucket, each with name and category saas, data_center, data_cloud_platforms, public_cloud or ai). total adds what is known; cloud totals elsewhere do not change. Amounts are in the currency named by each month "currency" string: the organization currency, or USD when there is no exchange rate for that month; sources[].native is the billed amount in the currency of the file. amount null means no data or no exchange rate, never zero: say so, using cloud.withoutData, cloud.incomplete, ai.partial and sourcesWithoutMonth. A source billed in cycles that do not start on day 1 counts each invoice in the month it starts. Only cost is kept for these sources, not usage. A token limited to some accounts gets status scope with no amounts. Read only. Requires the reports:read scope and a Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/cost-sources/summary', undefined, config),
+  }),
+  defineTool({
     name: 'list_saas_contracts',
     description:
       'List the software and SaaS contracts added in the console (vendor, product, endDate of the period entered, autoRenew with termMonths, noticeDays before the end to cancel or change, trueUpDate, owner) and, in marketplace, the active AWS Marketplace purchase agreements read every day from each connected AWS account with read role v10 or later (product, offer, startDate, endDate, endBehavior renew, replace or expire; never prices or terms). annualAmount is in the currency named by each contract "currency" string, the organization currency when it was added. marketplace.accounts[].status says why an account has no agreements: forbidden (read role older than v10), denied (v10 but blocked by an SCP or permissions boundary), failed, not_read (read with its next scan); withoutEnd counts pay-as-you-go agreements without an end date, which are not listed. A token limited to some accounts gets status "scope" and no contracts. Read only: contracts are added and edited in the console. Requires the savings:read scope and the Pro plan or above.',
@@ -1078,7 +1086,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_finops_scopes',
     description:
-      'List the scopes the organization defined to follow its spend: each one is some accounts (accountIds null means every account, also those connected later) and at most one filter, by the values of an allocation tag key, by teams or by services (filter null means all the cost of those accounts). kind is product, cost_center, environment or custom; monthlyBudget, when set, is compared with each closed month in the currency it was set in. Definitions only, without cost. Changing scopes stays in the console, the API or Terraform. Requires the allocation:read scope (owner only) and a token that sees the whole organization; scopes and rules are only created on the Business plan.',
+      'List the scopes the organization defined to follow its spend: each one is some accounts (accountIds null means every account, also those connected later) and at most one filter, by the values of an allocation tag key, by teams or by services (filter null means all the cost of those accounts), or whole technology categories across the organization (filter type technology: public_cloud, ai, saas, data_center, data_cloud_platforms). kind is product, cost_center, environment or custom; monthlyBudget, when set, is compared with each closed month in the currency it was set in. Definitions only, without cost. Changing scopes stays in the console, the API or Terraform. Requires the allocation:read scope (owner only) and a token that sees the whole organization; scopes and rules are only created on the Business plan.',
     inputSchema: objectWith({}, []),
     argsSchema: z.object({}),
     handler: async (_args, config) => apiGet('/v1/finops/scopes', undefined, config),

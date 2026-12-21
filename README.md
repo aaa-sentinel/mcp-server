@@ -113,6 +113,7 @@ status as plain JSON.
 | `list_planned_changes` | `accountId?` | `reports:read` | Pro |
 | `get_forecast_accuracy` | `accountId?`, `by?` | `reports:read` | Pro (`by=usage` and `by=scope`: Business) |
 | `get_invoice_reconciliation` | `period?` | `reports:read` | Business |
+| `get_technology_costs` | — | `reports:read` | Business |
 | `list_saas_contracts` | — | `savings:read` | Pro |
 | `list_cost_anomalies` | `accountId?` | `reports:read` | Business |
 | `get_security_overview` | — | `security:read` | Pro (accounts without the risk and compliance add-on come back as `teaser`, with no data) |
