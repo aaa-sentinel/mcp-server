@@ -152,7 +152,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_finops_kpis',
     description:
-      'List the FinOps KPIs whose formula the FinOps Foundation publishes (allocated and unallocated spend, allocation metadata coverage, unallocatable cost, deployments without allocation metadata, Savings Plans coverage, commitment utilization and waste, effective savings rate option 2, forecast variance and drift, carbon per unit of cloud spend) for the last 12 closed months, each with its latest value, its series and, when the Foundation publishes sample goals, the Crawl/Walk/Run level. Values are percentages; numeratorUsd and denominatorUsd are USD and numerator and denominator the same amounts in the organization currency, except for the KPIs with unit count (deployments), whose latest has numeratorCount and denominatorCount in resources, and carbon_per_spend (unit carbon), whose value and target are kg CO2e per 1,000 of the KPI currency field and whose latest has numeratorKg (kg CO2e) and denominatorUsd (the spend of the same accounts); it is location-based unless method is market (only Azure accounts); value is null when there is no data, never 0. Requires the reports:read scope and the Pro plan or above.',
+      'List the FinOps KPIs whose formula the FinOps Foundation publishes (allocated and unallocated spend, allocation metadata coverage, unallocatable cost, deployments without allocation metadata, Savings Plans coverage, commitment utilization and waste, effective savings rate option 2, forecast variance and drift, carbon per unit of cloud spend, emissions forecast variance) for the last 12 closed months, each with its latest value, its series and, when the Foundation publishes sample goals, the Crawl/Walk/Run level. Values are percentages; numeratorUsd and denominatorUsd are USD and numerator and denominator the same amounts in the organization currency, except for the KPIs with unit count (deployments), whose latest has numeratorCount and denominatorCount in resources, and carbon_per_spend (unit carbon), whose value and target are kg CO2e per 1,000 of the KPI currency field and whose latest has numeratorKg (kg CO2e) and denominatorUsd (the spend of the same accounts); it is location-based unless method is market (only Azure accounts); carbon_forecast_variance (unit kg) is (forecast - actual) / forecast of the trend line of the own emissions of each account made the previous month, a percentage whose latest has numeratorKg and denominatorKg, with the same method rule, and a month appears only once the cloud publishes it, weeks after month end; value is null when there is no data, never 0. Requires the reports:read scope and the Pro plan or above.',
     inputSchema: {
       type: 'object',
       properties: { accountId: { type: 'string', description: 'Restrict the KPIs to one account (optional).' } },
@@ -279,6 +279,20 @@ export const TOOLS: ToolDefinition[] = [
     inputSchema: { type: 'object', properties: {} },
     argsSchema: z.object({}),
     handler: async (_args, config) => apiGet('/v1/finops/cost-sources/summary', undefined, config),
+  }),
+  defineTool({
+    name: 'get_carbon_emissions',
+    description:
+      'Get the carbon emissions each cloud estimates for the connected accounts, in kgCO2e per closed month (last 12), and the breakdown of one month by account, service and region. method is location (default: average electricity of the grid of each region; Azure does not publish it) or market (discounts the renewable energy the cloud buys). totals has one row per month and cloud: kg null means that cloud does not publish the chosen method, or not for all of that month, never zero. Do not add or compare figures of different methods; with market, each cloud applies its own methodology, so say so when you give a total. accounts[].status tells what an account lacks: forbidden (AWS read role older than v11, or missing role in Azure or Google Cloud), denied (blocked by an SCP or permissions boundary), no_export (Google Cloud without the Carbon Footprint export to BigQuery), failed, not_read (read with its next scan). If the month asked for has no data, the breakdown is of the last month with data: check month in the response and say which one it is. scopes are the GHG scopes 1, 2 and 3, only when the month comes from a single AWS or Google Cloud read, and never for a token limited to some accounts. forecast is a trend line for the 3 months after the last one with data, with a 15% band, or null with fewer than 2 months; it is an estimate, not published data. Clouds publish a month weeks after it ends. A token limited to some accounts gets only their emissions. Read only. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        method: { type: 'string', enum: ['location', 'market'], description: 'Calculation method (optional; default location).' },
+        month: { ...BILLING_PERIOD, description: 'Month of the breakdown as YYYY-MM (optional; default the last month with data).' },
+      },
+    },
+    argsSchema: z.object({ method: z.enum(['location', 'market']).optional(), month: BillingPeriod.optional() }),
+    handler: async ({ method, month }, config) => apiGet('/v1/finops/emissions', { method, month }, config),
   }),
   defineTool({
     name: 'list_saas_contracts',
