@@ -295,6 +295,43 @@ export const TOOLS: ToolDefinition[] = [
     handler: async ({ method, month }, config) => apiGet('/v1/finops/emissions', { method, month }, config),
   }),
   defineTool({
+    name: 'compare_workload_placement',
+    description:
+      'Compare what the same workload costs per month in every public region of AWS, Azure and Google Cloud, at on-demand list prices and cheapest first: machines with their SSD disk, a single-zone managed database, or both. Give vcpus and memoryGib for machines, dbEngine and dbVcpus for a database. Without type, vcpus is 2, 4, 8, 16 or 32 and memoryGib is 2, 4 or 8 per vCPU; with provider and type (for example aws and m6i.xlarge) that cloud is priced with exactly that type and the others with an equivalent size, and clouds without one are in noEquivalent. hours only changes the machines: disks and databases are billed all month. Not included, so say it with any recommendation: network traffic, backups, database storage, high availability and the discounts the organization has negotiated or committed to (the automatic Google Cloud sustained use discount is included). It says nothing about latency, data residency rules or carbon. Regions in unpriced lack the price of a requested part and are not estimated; unavailable lists clouds whose price list did not answer. area eu is the European Union and europe the rest of Europe. monthlyUsd, machineUsd, diskUsd and databaseUsd are USD; the same fields without Usd are in the organization currency (currency.code). pricedAt is the oldest price reading used. Read only. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        vcpus: { type: 'integer', description: 'vCPUs of each machine.' },
+        memoryGib: { type: 'number', description: 'Memory of each machine in GiB (required with vcpus).' },
+        count: { type: 'integer', description: 'Number of identical machines (optional; default 1, maximum 1000).' },
+        os: { type: 'string', enum: ['linux', 'windows'], description: 'Operating system, with its license (optional; default linux).' },
+        hours: { type: 'number', description: 'Hours per month the machines are on (optional; default and maximum 730).' },
+        diskGb: { type: 'integer', enum: [0, 32, 64, 128, 256, 512, 1024, 2048, 4096], description: 'SSD disk of each machine in GB (optional; default none).' },
+        provider: { type: 'string', enum: ['aws', 'azure', 'gcp'], description: 'Cloud of type or dbType (optional).' },
+        type: { type: 'string', description: 'Machine type to start from (optional; needs provider).' },
+        dbEngine: { type: 'string', enum: ['postgres', 'mysql', 'sqlserver'], description: 'Managed database engine (optional).' },
+        dbVcpus: { type: 'integer', description: 'vCPUs of the database (required with dbEngine).' },
+        dbMemoryGib: { type: 'number', description: 'Memory of the database in GiB (optional; default 4 per vCPU).' },
+        dbType: { type: 'string', description: 'Database class or tier to start from (optional; needs provider). On Azure only GP_Gen5_n of SQL, with that number of vCores.' },
+      },
+    },
+    argsSchema: z.object({
+      vcpus: z.number().int().positive().optional(),
+      memoryGib: z.number().positive().optional(),
+      count: z.number().int().min(1).max(1000).optional(),
+      os: z.enum(['linux', 'windows']).optional(),
+      hours: z.number().positive().max(730).optional(),
+      diskGb: z.number().int().min(0).max(4096).optional(),
+      provider: z.enum(['aws', 'azure', 'gcp']).optional(),
+      type: z.string().min(1).max(64).optional(),
+      dbEngine: z.enum(['postgres', 'mysql', 'sqlserver']).optional(),
+      dbVcpus: z.number().int().positive().optional(),
+      dbMemoryGib: z.number().positive().optional(),
+      dbType: z.string().min(1).max(64).optional(),
+    }),
+    handler: async (args, config) => apiGet('/v1/finops/placement', Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v === undefined ? undefined : String(v)])), config),
+  }),
+  defineTool({
     name: 'list_saas_contracts',
     description:
       'List the software and SaaS contracts added in the console (vendor, product, endDate of the period entered, autoRenew with termMonths, noticeDays before the end to cancel or change, trueUpDate, owner) and, in marketplace, the active AWS Marketplace purchase agreements read every day from each connected AWS account with read role v10 or later (product, offer, startDate, endDate, endBehavior renew, replace or expire; never prices or terms). annualAmount is in the currency named by each contract "currency" string, the organization currency when it was added. marketplace.accounts[].status says why an account has no agreements: forbidden (read role older than v10), denied (v10 but blocked by an SCP or permissions boundary), failed, not_read (read with its next scan); withoutEnd counts pay-as-you-go agreements without an end date, which are not listed. A token limited to some accounts gets status "scope" and no contracts. Read only: contracts are added and edited in the console. Requires the savings:read scope and the Pro plan or above.',
@@ -961,6 +998,19 @@ export const TOOLS: ToolDefinition[] = [
     inputSchema: objectWith({ pageId: { type: 'string', description: 'Status page identifier, as returned by list_status_pages.' } }, ['pageId']),
     argsSchema: z.object({ pageId: z.string().min(1) }),
     handler: async ({ pageId }, config) => apiGet(`/v1/monitoring/status-pages/${encodeURIComponent(pageId)}/notices`, undefined, config),
+  }),
+
+  defineTool({
+    name: 'list_maintenances',
+    description:
+      'List the maintenance windows that silence one monitor, one service or one client, in progress first, then scheduled, then the latest 100 that ended in the last 30 days. While one is in progress, outages that start in what it covers are marked as maintenance, notify nobody and do not count against availability; if something is still down when it ends, the alert goes out then. Pass monitorId or serviceId to answer "why was nobody alerted about this?": it also returns the ones set on its service or its client. Windows that silence all monitoring are in get_alert_policies. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({
+      monitorId: { type: 'string', description: 'Only the ones that cover this monitor.' },
+      serviceId: { type: 'string', description: 'Only the ones that cover this service.' },
+      clientId: { type: 'string', description: 'Only the ones set on this managed client.' },
+    }),
+    argsSchema: z.object({ monitorId: z.string().min(1).optional(), serviceId: z.string().min(1).optional(), clientId: z.string().min(1).optional() }),
+    handler: async ({ monitorId, serviceId, clientId }, config) => apiGet('/v1/monitoring/maintenances', { monitorId, serviceId, clientId }, config),
   }),
 
   // ── Despliegues ────────────────────────────────────────────

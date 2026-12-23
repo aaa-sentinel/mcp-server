@@ -115,6 +115,7 @@ status as plain JSON.
 | `get_invoice_reconciliation` | `period?` | `reports:read` | Business |
 | `get_technology_costs` | — | `reports:read` | Business |
 | `get_carbon_emissions` | `method?`, `month?` | `reports:read` | Pro |
+| `compare_workload_placement` | `vcpus?`, `memoryGib?`, `count?`, `os?`, `hours?`, `diskGb?`, `provider?`, `type?`, `dbEngine?`, `dbVcpus?`, `dbMemoryGib?`, `dbType?` | `reports:read` | Pro |
 | `list_saas_contracts` | — | `savings:read` | Pro |
 | `list_cost_anomalies` | `accountId?` | `reports:read` | Business |
 | `get_security_overview` | — | `security:read` | Pro (accounts without the risk and compliance add-on come back as `teaser`, with no data) |
@@ -174,6 +175,7 @@ status as plain JSON.
 | `list_status_pages` | — | `monitoring:read` | Pro |
 | `get_status_page` | `pageId` | `monitoring:read` | Pro |
 | `list_status_notices` | `pageId` | `monitoring:read` | Pro |
+| `list_maintenances` | `monitorId?`, `serviceId?`, `clientId?` | `monitoring:read` | Pro |
 | `list_deployments` | `service?`, `environment?`, `accountId?`, `monitoringServiceId?`, `from?`, `to?`, `limit?`, `cursor?` | `deployments:read` | Pro |
 | `list_budgets` | — | `budgets:read` | Pro |
 | `get_budget` | `budgetId` | `budgets:read` | Pro |

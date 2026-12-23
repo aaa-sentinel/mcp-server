@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son ochenta y nueve, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(89)
+  it('son noventa y una, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(91)
   })
 
   it('cada nombre es único', () => {
@@ -66,6 +66,7 @@ describe('herramientas de seguridad y de informes', () => {
     ['get_technology_costs', {}, '/v1/finops/cost-sources/summary'],
     ['get_carbon_emissions', {}, '/v1/finops/emissions'],
     ['get_carbon_emissions', { method: 'market', month: '2026-11' }, '/v1/finops/emissions?method=market&month=2026-11'],
+    ['compare_workload_placement', { vcpus: 4, memoryGib: 16, os: 'linux', provider: 'aws', type: 'm6i.xlarge' }, '/v1/finops/placement?vcpus=4&memoryGib=16&os=linux&provider=aws&type=m6i.xlarge'],
     ['get_invoice_reconciliation', { period: '2026-11' }, '/v1/finops/invoices?period=2026-11'],
     ['get_client_closed_billing', { clientId: 'cl 1' }, '/v1/finops/clients/cl%201/billing'],
     ['get_client_closed_billing', { clientId: 'cl-1', period: '2026-10' }, '/v1/finops/clients/cl-1/billing?period=2026-10'],
