@@ -954,6 +954,15 @@ export const TOOLS: ToolDefinition[] = [
     handler: async ({ pageId }, config) => withoutPrivateLink(await apiGet<Record<string, unknown>>(`/v1/monitoring/status-pages/${encodeURIComponent(pageId)}`, undefined, config)),
   }),
 
+  defineTool({
+    name: 'list_status_notices',
+    description:
+      'List what the owner has written on one status page: incidents with their updates (newest first) and scheduled maintenance, open and finished in the last 90 days. Outages the monitors detect are not here: see list_monitoring_incidents. A maintenance does not silence alerts. "maxOpen" is how many of each kind can be open at once. Requires the monitoring:read scope and the Pro plan or above.',
+    inputSchema: objectWith({ pageId: { type: 'string', description: 'Status page identifier, as returned by list_status_pages.' } }, ['pageId']),
+    argsSchema: z.object({ pageId: z.string().min(1) }),
+    handler: async ({ pageId }, config) => apiGet(`/v1/monitoring/status-pages/${encodeURIComponent(pageId)}/notices`, undefined, config),
+  }),
+
   // ── Despliegues ────────────────────────────────────────────
   defineTool({
     name: 'list_deployments',

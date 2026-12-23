@@ -173,6 +173,7 @@ status as plain JSON.
 | `get_monitoring_incident` | `incidentId` | `monitoring:read` | Pro |
 | `list_status_pages` | — | `monitoring:read` | Pro |
 | `get_status_page` | `pageId` | `monitoring:read` | Pro |
+| `list_status_notices` | `pageId` | `monitoring:read` | Pro |
 | `list_deployments` | `service?`, `environment?`, `accountId?`, `monitoringServiceId?`, `from?`, `to?`, `limit?`, `cursor?` | `deployments:read` | Pro |
 | `list_budgets` | — | `budgets:read` | Pro |
 | `get_budget` | `budgetId` | `budgets:read` | Pro |

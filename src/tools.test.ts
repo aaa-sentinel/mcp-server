@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son ochenta y ocho, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(88)
+  it('son ochenta y nueve, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(89)
   })
 
   it('cada nombre es único', () => {
