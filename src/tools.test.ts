@@ -248,6 +248,8 @@ describe('divisa de los importes en las descripciones', () => {
     expect(findTool('get_budget')!.description).toContain("budget's own \"currency\"")
     expect(findTool('get_client_billing')!.description).toContain('can differ from the organization currency')
     expect(findTool('get_unit_cost')!.description).toContain('unitCost is never converted')
+    expect(findTool('get_unit_cost')!.description).toContain('When costSource is ai')
+    expect(findTool('list_finops_kpis')!.description).toContain('ai_cost_per_million_tokens')
     expect(findTool('get_multicloud_report')!.description).toContain('USD only')
   })
 })
