@@ -340,6 +340,50 @@ export const TOOLS: ToolDefinition[] = [
     handler: async (_args, config) => apiGet('/v1/finops/contracts', undefined, config),
   }),
   defineTool({
+    name: 'list_finops_assessments',
+    description:
+      'List the self-assessments the organization has made of its own FinOps practice, latest first: group assessed, assessedOn, status (draft is not agreed yet, so do not present its scores as final) and, per FinOps Framework capability, the score of five lenses from 0 to 4 (knowledge, process, metrics, automation, outcomes), targetScore out of 20 and the expected outcome. results has the weighted score of each capability out of 20 and its gap to the target, largest gap first: answer with the gap rather than the score, because the target is what this organization needs and not a benchmark. score null means some lens is not scored. It follows the public FinOps Foundation assessment guide; it is not an official or certified assessment and does not compare with other companies. Only compare two assessments with the same group, technologies, capabilities and weights. Texts are written by people and may name them. A token limited to some accounts gets status "scope" and no assessments. Read only. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/assessments', undefined, config),
+  }),
+  defineTool({
+    name: 'list_practice_actions',
+    description:
+      'List the improvement actions of the FinOps practice, open ones first by tranche (now, next, later) and due date: title, capability, impact, complexity, owner, dueDate, status (open or done), doneOn and the assessment or review they came from. An open action whose dueDate has passed is overdue. These are tasks for people, not the actions the agent runs on the cloud (use list_agent_actions for those). owner is free text and may be the name of a person. A token limited to some accounts gets status "scope" and no actions. Read only: actions are added and closed in the console. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/practice-actions', undefined, config),
+  }),
+  defineTool({
+    name: 'list_finops_reviews',
+    description:
+      'List the periodic reviews of the FinOps practice, latest first, without their items: anomalies (weekly), month_close (monthly), commitments and assessment (quarterly). schedule says, for each kind, the period that is due and its state: todo (not started), draft or done. Use get_finops_review for the items and decisions of one. A token limited to some accounts gets status "scope" and no reviews. Read only: reviews are prepared and closed in the console. Requires the reports:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/reviews', undefined, config),
+  }),
+  defineTool({
+    name: 'get_finops_review',
+    description:
+      'Get one periodic review of the FinOps practice: agenda.items is what the data showed when the review was prepared (agenda.readAt), not today, and notes is what was decided for each item, by its key; participants and summary are written by people and may name them. status draft means it is not closed. agenda.unavailable lists sources that could not be read in full and agenda.omitted counts items that did not fit: say so instead of concluding there was nothing. Each amount is in the currency named by the "currency" string of its item: the organization currency, or USD for all the anomalies or all the scopes of the review when an exchange rate is missing, and the currency of the contract in a contract; a null value means no data, never zero. Commitments and contracts also need the savings:read scope: without it they are left out and withheld names them, so say they are hidden instead of concluding there are none. A token limited to some accounts gets a 404. Read only. Requires the reports:read scope and the Business plan.',
+    inputSchema: {
+      type: 'object',
+      properties: { reviewId: { type: 'string', description: 'Id from list_finops_reviews, for example anomalies_2026-W51 or month_close_2026-11.' } },
+      required: ['reviewId'],
+    },
+    argsSchema: z.object({ reviewId: z.string().min(1) }),
+    handler: async ({ reviewId }, config) => apiGet(`/v1/finops/reviews/${encodeURIComponent(reviewId)}`, undefined, config),
+  }),
+  defineTool({
+    name: 'get_finops_year_goals',
+    description:
+      'Get the yearly goals per FinOps KPI of the organization (org.goals) and of its scopes (scopes[].goals), next to the measured KPIs of the last closed months. A goal is in the unit of its KPI: a percentage; for carbon_per_spend, kg CO2e per 1,000 of the KPI "currency" field; for the ai_cost KPIs, an amount in that currency, the organization currency (numeratorUsd and denominatorUsd are always USD); whether higher or lower is better is in the better field of that KPI, and for forecast variances compare the absolute value. months are the latest closed months whatever the year asked for: only use the points of that year. These goals do not send alerts; the thresholds that do are the target of list_finops_kpis, so target is null here. A scope with measurable false has no KPIs of its own. value null means no data, never zero, and aiUnavailable true means the license or AI KPIs could not be read. A token limited to some accounts gets status "scope" and no goals. Read only: goals are set in the console. Requires the reports:read scope and the Business plan.',
+    inputSchema: { type: 'object', properties: { year: { type: 'string', description: 'Year as YYYY, from 2020 to next year.' } }, required: ['year'] },
+    argsSchema: z.object({ year: z.string().regex(/^20\d{2}$/) }),
+    handler: async ({ year }, config) => apiGet(`/v1/finops/goals/${encodeURIComponent(year)}`, undefined, config),
+  }),
+  defineTool({
     name: 'list_cost_anomalies',
     description:
       'List cost anomalies (spikes, sudden drops, new services) with severity, impact, status and responsible team, optionally for one account. Amounts are per day (period is "day"): the last measured day against the usual spend for that kind of day. A drop needs two days, accounts with under 7 days of history are not judged, and the id stays the same while the episode lasts. status: open (nobody decided), investigating, reviewed (seen, still in summary), resolved (closed, cause in category) or dismissed (needs no action: a false alarm or a real change accepted as normal; see category and tolerance). resolved and dismissed stay in the list but not in summary: filter by status before saying what needs attention. note is free text written by a person. owner is the responsible team: basis manual means a person set it, any other basis that it was estimated from the team\'s share of spend (share, percent); null means no clear team. tolerance is a daily change in USD accepted as normal: for about 13 months, changes in the same direction (up or down) up to that amount, in that service (null is the whole account), are not listed and do not alert; bigger ones are. allowance is only what would be accepted if it were dismissed that way. Decisions are made in the console. Rises by FinOps scope and usage that rises without showing on the bill are only in the console. previousCost, currentCost, absoluteChange and summary.totalImpact are USD; previousCostConverted, currentCostConverted, absoluteChangeConverted and totalImpactConverted are in the organization currency (currency.code) at the current rate. Requires the reports:read scope and the Business plan.',

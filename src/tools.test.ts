@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son noventa y una, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(91)
+  it('son noventa y seis, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(96)
   })
 
   it('cada nombre es único', () => {
@@ -63,6 +63,11 @@ describe('herramientas de seguridad y de informes', () => {
     ['get_forecast_accuracy', { by: 'scope' }, '/v1/finops/forecast-accuracy?by=scope'],
     ['get_invoice_reconciliation', {}, '/v1/finops/invoices'],
     ['list_saas_contracts', {}, '/v1/finops/contracts'],
+    ['list_finops_assessments', {}, '/v1/finops/assessments'],
+    ['list_practice_actions', {}, '/v1/finops/practice-actions'],
+    ['list_finops_reviews', {}, '/v1/finops/reviews'],
+    ['get_finops_review', { reviewId: 'anomalies_2026-W51' }, '/v1/finops/reviews/anomalies_2026-W51'],
+    ['get_finops_year_goals', { year: '2026' }, '/v1/finops/goals/2026'],
     ['get_technology_costs', {}, '/v1/finops/cost-sources/summary'],
     ['get_carbon_emissions', {}, '/v1/finops/emissions'],
     ['get_carbon_emissions', { method: 'market', month: '2026-11' }, '/v1/finops/emissions?method=market&month=2026-11'],
@@ -216,7 +221,7 @@ describe('divisa de los importes en las descripciones', () => {
     'get_cost_forecast', 'list_planned_changes', 'get_forecast_accuracy', 'list_cost_anomalies', 'list_security_findings', 'get_security_tool_spend', 'get_security_posture_history',
     'get_account_monthly_costs', 'list_architecture_apps', 'get_architecture_app', 'get_architecture_graph', 'get_cost_history',
     'get_cost_by_tags', 'get_multicloud_report', 'get_unit_cost', 'list_ai_connections', 'get_ai_usage', 'get_ai_connection_usage',
-    'get_client_billing', 'get_client_closed_billing', 'get_invoice_reconciliation', 'list_saas_contracts', 'get_technology_costs', 'get_agent_dashboard', 'get_agent_auto_approval', 'list_agent_actions', 'get_agent_action', 'list_agent_history',
+    'get_client_billing', 'get_client_closed_billing', 'get_invoice_reconciliation', 'list_saas_contracts', 'get_finops_review', 'get_finops_year_goals', 'get_technology_costs', 'get_agent_dashboard', 'get_agent_auto_approval', 'list_agent_actions', 'get_agent_action', 'list_agent_history',
     'list_monitoring_incidents', 'get_monitoring_incident', 'list_budgets', 'get_budget', 'get_budget_plan', 'list_leases', 'get_lease',
     'list_environments', 'get_environment_cost', 'list_owner_sources', 'get_team_costs',
   ]

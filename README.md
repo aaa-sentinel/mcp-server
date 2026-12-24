@@ -117,6 +117,11 @@ status as plain JSON.
 | `get_carbon_emissions` | `method?`, `month?` | `reports:read` | Pro |
 | `compare_workload_placement` | `vcpus?`, `memoryGib?`, `count?`, `os?`, `hours?`, `diskGb?`, `provider?`, `type?`, `dbEngine?`, `dbVcpus?`, `dbMemoryGib?`, `dbType?` | `reports:read` | Pro |
 | `list_saas_contracts` | — | `savings:read` | Pro |
+| `list_finops_assessments` | — | `reports:read` | Pro |
+| `list_practice_actions` | — | `reports:read` | Pro |
+| `list_finops_reviews` | — | `reports:read` | Business |
+| `get_finops_review` | `reviewId` | `reports:read` | Business |
+| `get_finops_year_goals` | `year` | `reports:read` | Business |
 | `list_cost_anomalies` | `accountId?` | `reports:read` | Business |
 | `get_security_overview` | — | `security:read` | Pro (accounts without the risk and compliance add-on come back as `teaser`, with no data) |
 | `get_security_score` | `accountId` | `security:read` | Pro (without the add-on: `teaser`, no data) |
