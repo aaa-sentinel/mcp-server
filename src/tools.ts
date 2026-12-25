@@ -1199,6 +1199,32 @@ export const TOOLS: ToolDefinition[] = [
     argsSchema: z.object({ period: BillingPeriod.optional() }),
     handler: async ({ period }, config) => apiGet('/v1/finops/tag-coverage', { period }, config),
   }),
+  // ── Regiones permitidas ────────────────────────────────────
+  defineTool({
+    name: 'get_region_policy',
+    description:
+      'Get the allowed regions: per cloud (aws, azure, gcp), the regions where the organization lets its teams spend. An empty list means that cloud has no limit, not that nothing is allowed. Without clientId it returns the organization policy: applies is false when no region is set or the plan does not include it; updatedAt is the last real change. With clientId (Business, managed clients) it returns that client\'s own policy, or policy null when its accounts use the organization policy. A region outside the policy can still have an exception: see list_region_exceptions. Changing the policy stays in the console, the API or Terraform. Requires the policies:read scope and the Pro plan (Business with clientId, and then a token that sees the whole organization).',
+    inputSchema: objectWith({ clientId: { ...CLIENT_ID, description: 'Managed client id, as returned by list_clients (optional; without it, the organization policy).' } }, []),
+    argsSchema: z.object({ clientId: z.string().min(1).optional() }),
+    handler: async ({ clientId }, config) =>
+      apiGet(clientId ? `/v1/clients/${encodeURIComponent(clientId)}/policies/regions` : '/v1/policies/regions', undefined, config),
+  }),
+  defineTool({
+    name: 'list_region_exceptions',
+    description:
+      'List the exceptions to the allowed regions: each one lets one more region be used in one account (accountId), or in every account of that cloud when accountId is null, with its owner, its reason and expiresOn, the last day it applies, included, in UTC. active false means it already expired and the region is reported again. A token limited to some accounts gets theirs and the ones for every account. Creating, renewing or removing them stays in the console, the API or Terraform. Requires the policies:read scope and the Pro plan.',
+    inputSchema: objectWith({}, []),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/policies/regions/exceptions', undefined, config),
+  }),
+  defineTool({
+    name: 'get_region_compliance',
+    description:
+      'Get how much of the spend is in allowed regions, from the latest scan of each account and the policy of today. adherencePct is allowedUsd over measuredUsd (null when there is nothing to measure); cost under an exception (exemptUsd) does not count as allowed, and services without a region such as DNS or CDN (noRegionUsd) are not measured. outOfPolicy lists what is in another region per account, with an exception (verdict exempt) or without one (outside, listed first), then by cost. accounts gives the monthly cost per region of each account: regions null means it still needs a scan, and complete false that the scan left something unread. scopes gives the same per scope of the organization; measurable false when the scope has a filter. Amounts are the estimated monthly cost of the resources, not the bill, and unpricedResources have no price, so the real cost is higher. It is information: nothing is moved or blocked. Requires the policies:read scope and the Pro plan.',
+    inputSchema: objectWith({}, []),
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/policies/regions/compliance', undefined, config),
+  }),
   // ── Ámbitos y reglas de reparto ────────────────────────────
   defineTool({
     name: 'list_finops_scopes',

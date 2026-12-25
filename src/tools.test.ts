@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son noventa y seis, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(96)
+  it('son noventa y nueve, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(99)
   })
 
   it('cada nombre es único', () => {
@@ -320,6 +320,13 @@ describe('herramientas nuevas: lo que no es una llamada directa', () => {
     expect(await urlOf('get_tag_coverage', {})).toBe('/v1/finops/tag-coverage')
     expect(await urlOf('get_tag_coverage', { period: '2026-11' })).toBe('/v1/finops/tag-coverage?period=2026-11')
     expect(findTool('get_tag_coverage')!.argsSchema.safeParse({ period: '2026-13' }).success).toBe(false)
+  })
+
+  it('get_region_policy lee la de un cliente cuando se le da uno, y las otras dos no llevan argumentos', async () => {
+    expect(await urlOf('get_region_policy', {})).toBe('/v1/policies/regions')
+    expect(await urlOf('get_region_policy', { clientId: 'cli/1' })).toBe('/v1/clients/cli%2F1/policies/regions')
+    expect(await urlOf('list_region_exceptions', {})).toBe('/v1/policies/regions/exceptions')
+    expect(await urlOf('get_region_compliance', {})).toBe('/v1/policies/regions/compliance')
   })
 
   it('los números van a la query como texto y los que no se pasan no van', async () => {

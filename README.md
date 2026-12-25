@@ -193,6 +193,9 @@ status as plain JSON.
 | `get_team_costs` | — | `owners:read` | Business |
 | `get_tag_policy` | `clientId?` | `tagging:read` | Pro |
 | `get_tag_coverage` | `period?` | `reports:read` | Business |
+| `get_region_policy` | `clientId?` | `policies:read` | Pro |
+| `list_region_exceptions` | — | `policies:read` | Pro |
+| `get_region_compliance` | — | `policies:read` | Pro |
 | `list_finops_scopes` | — | `allocation:read` | Business |
 | `get_allocation_rules` | — | `allocation:read` | Business |
 
