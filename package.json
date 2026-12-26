@@ -1,8 +1,8 @@
 {
   "name": "@aaa-sentinel/mcp-server",
-  "version": "0.53.0",
+  "version": "0.53.1",
   "mcpName": "com.aaa-sentinel/mcp-server",
-  "description": "Read-only MCP server for AAA Sentinel: query cloud costs, savings, security posture, AI spend, uptime monitoring, the remediation agent and managed clients from an AI assistant",
+  "description": "Ask Claude, Cursor or VS Code about your actual AWS, Azure and Google Cloud costs. Read-only MCP server for AAA Sentinel: spend, savings, forecasts, security posture, AI spend, uptime monitoring and managed clients",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -14,8 +14,14 @@
   "keywords": [
     "mcp",
     "modelcontextprotocol",
+    "mcp-server",
     "finops",
     "cost",
+    "cloud-cost",
+    "aws",
+    "azure",
+    "gcp",
+    "multicloud",
     "monitoring",
     "uptime",
     "security",

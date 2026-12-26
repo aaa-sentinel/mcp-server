@@ -2,19 +2,19 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.aaa-sentinel/mcp-server",
   "title": "AAA Sentinel",
-  "description": "Read-only MCP server for AAA Sentinel: cloud costs, security posture, AI spend and uptime.",
+  "description": "Read-only: ask about your AWS, Azure and Google Cloud costs, security posture, AI spend and uptime.",
   "repository": {
     "url": "https://github.com/aaa-sentinel/mcp-server",
     "source": "github",
     "id": "1491408364"
   },
   "websiteUrl": "https://app.aaa-sentinel.com/en/docs#mcp",
-  "version": "0.53.0",
+  "version": "0.53.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@aaa-sentinel/mcp-server",
-      "version": "0.53.0",
+      "version": "0.53.1",
       "transport": {
         "type": "stdio"
       },

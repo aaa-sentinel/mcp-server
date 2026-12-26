@@ -1,18 +1,36 @@
 # @aaa-sentinel/mcp-server
 
-Lets an AI assistant read your AAA Sentinel data — cloud costs, savings and forecasts, security
-posture, AI spend, uptime monitoring, the autonomous agent and your managed clients — through the
-[Model Context Protocol](https://modelcontextprotocol.io), so you can ask *"which of my AWS
-accounts is bleeding the most money this month, and why"*, *"what is down right now"* or *"how
-much have we spent on AI this month"* in the chat window you already have open instead of a
-dashboard you have to remember to visit.
+Ask Claude, Cursor, VS Code or any other MCP client about your actual **AWS, Azure and Google Cloud**
+costs, and get the answer from your own accounts. It is the read-only
+[Model Context Protocol](https://modelcontextprotocol.io) server for
+[AAA Sentinel](https://app.aaa-sentinel.com/en), and it also covers savings and forecasts, AI spend,
+security posture, uptime monitoring, the remediation agent and, for MSPs, your managed clients.
 
-For example, when you ask *"which account has the most waste right now?"*, the assistant calls
-`list_accounts`, then `get_reports_summary` and `list_findings`, and answers with your own
-figures: which account costs the most, how much of it the open findings could save each month and
-which resources those findings point at. When you ask *"why was checkout failing this
-morning?"*, it calls `list_monitoring_services`, `get_service_history` and `list_monitor_results`
-and tells you when the service went down, when it recovered and which component failed.
+## What you can ask
+
+- *"How much did we spend on AWS, Azure and Google Cloud last month, and which account grew the most?"*
+- *"Which account has the most waste right now?"*
+- *"How much have we spent on OpenAI, Anthropic and GitHub Copilot this month?"*
+- *"Which cost anomalies are open, and which team owns them?"*
+- *"Which critical security findings are open in the production account?"*
+- *"Why was checkout failing this morning?"*
+
+For example, when you ask which account has the most waste, the assistant calls `list_accounts`,
+then `get_reports_summary` and `list_findings`, and answers with your own figures: which account
+costs the most, how much of it the open findings could save each month and which resources those
+findings point at. When you ask why checkout was failing, it calls `list_monitoring_services`,
+`get_service_history` and `list_monitor_results` and tells you when the service went down, when it
+recovered and which component failed.
+
+## Your spend, not a price list
+
+Many cost MCP servers answer with public list prices. This one reads the spend AAA Sentinel has
+already collected from each provider: AWS Cost Explorer, Azure Cost Management and the Google Cloud
+billing export. If that billing data cannot be read, the scan falls back to an estimate. A few tools
+do work with list prices, such as comparing regions, and their descriptions say so.
+
+You give this server no cloud credentials: it only holds an OAuth2 client for the AAA Sentinel API,
+limited to the scopes you choose. No tool changes anything in your cloud.
 
 ## Requirements
 
@@ -218,7 +236,7 @@ not an outage yet), `down`, or `recovering` (still counted as down until the rec
 confirmed). The last result carries a reason code such as `timeout`, `status_mismatch` or
 `queue_dlq_not_empty`; the full list is in the API reference.
 
-The security tools need the risk and compliance add-on enabled on the account (20 €/month per account).
+The security tools need the risk and compliance add-on enabled on the account (20 €/month per account, taxes included).
 Without it they answer with `access: "teaser"` and no scan data, so the assistant can tell
 "not enabled" apart from "nothing found".
 
