@@ -145,6 +145,9 @@ status as plain JSON.
 | `get_cost_history` | `accountId` | `reports:read` | Pro |
 | `get_cost_by_tags` | `accountId` | `reports:read` | Pro |
 | `get_multicloud_report` | — | `reports:read` | Pro |
+| `explore_costs` | `window?`, `groupBy?`, `accountId?`, `clientId?`, `provider?`, `service?`, `groupDaily?`, `limit?` | `reports:read` | Pro |
+| `get_month_close` | `month?`, `clientId?` | `reports:read` | Pro |
+| `get_commitments` | `month?`, `clientId?` | `reports:read`, `savings:read` | Pro |
 | `list_alerts` | `limit?` | `alerts:read` | Pro |
 | `get_alert_policies` | `clientId?`, `accountId?` | `alerts:read` | Pro |
 | `list_disabled_rules` | `clientId?` | `rules:read` | Pro |

@@ -685,6 +685,48 @@ export const TOOLS: ToolDefinition[] = [
     handler: async (_args, config) => apiGet('/v1/reports/multicloud', undefined, config),
   }),
   defineTool({
+    name: 'explore_costs',
+    description:
+      `Break down daily cloud spend over the last 14, 30, 60 or 90 days (window, default 30, ending yesterday UTC) by service, account, provider or managed client (groupBy), optionally for one account, client, provider or service: use it to answer where money goes and what moved this week. total, avgDaily and each group total are in the organization currency (currency.code), each day converted at its own rate; the same names ending in Usd are US dollars. Taxes are left out, unlike get_month_close. With service, serviceFound false means no account has spend under that name: it is unused or misspelled, so check the names grouping by service. Accounts with estimated cost count in the total but not in the groups by service. weekChangePercent compares the last 7 days with the 7 before and is null when a day or an account is missing. A null day has no reading: never read it as zero. Say it when unreadAccounts is not empty (the total is below real spend) and when estimatedAccounts is not empty (their days are the month spread evenly, not real daily spend). partial days miss an account and averaged days come from one reading spread over several. groups has the largest first up to limit; groupCount is how many there are. Requires the reports:read scope and the Pro plan or above.`,
+    inputSchema: objectWith({
+      window: { type: 'integer', enum: [14, 30, 60, 90], description: 'Days to cover (default 30).' },
+      groupBy: { type: 'string', enum: ['service', 'account', 'provider', 'client'], description: 'Dimension of the groups (default service).' },
+      accountId: { type: 'string', description: 'Only this account, as returned by list_accounts.' },
+      clientId: CLIENT_ID,
+      provider: { type: 'string', enum: ['aws', 'azure', 'gcp'], description: 'Only this cloud.' },
+      service: { type: 'string', description: 'Only this service, named as in the groups by service.' },
+      groupDaily: { type: 'boolean', description: 'Add the daily series of each group (longer response).' },
+      limit: { type: 'integer', minimum: 1, maximum: 500, description: 'How many groups to return (1-500, default 50).' },
+    }),
+    argsSchema: z.object({
+      window: z.union([z.literal(14), z.literal(30), z.literal(60), z.literal(90)]).optional(),
+      groupBy: z.enum(['service', 'account', 'provider', 'client']).optional(),
+      accountId: z.string().min(1).optional(),
+      clientId: z.string().min(1).optional(),
+      provider: z.enum(['aws', 'azure', 'gcp']).optional(),
+      service: z.string().min(1).max(256).optional(),
+      groupDaily: z.boolean().optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+    }),
+    handler: async ({ window, limit, ...rest }, config) => apiGet('/v1/reports/explorer', { window: asText(window), ...rest, limit: asText(limit) }, config),
+  }),
+  defineTool({
+    name: 'get_month_close',
+    description:
+      'Get what was spent in a month and what explains the change against the month before, by service and by account, largest change first. Taxes are included, unlike explore_costs. Without month it is the one in progress, compared with the previous month up to the same days read (change.comparedWith same_days); a closed month, or one in progress that already covers as many days, is compared with the whole previous one (full_month). summary.totalUsd leaves out the accounts with status unread or no_data: name them. change only covers comparable accounts, so its totals can be lower than summary: accounts[].comparability says why each other account is out (estimated, criteria, coverage, too_early, incomplete, no_reading, unread). With change.accounts 0 there is no change to explain: say so instead of reporting no change. summary.projectionUsd is the whole month at the pace read, but accountsNotProjected accounts add only what they have spent and accountsMissingFromProjection add nothing: say it when they are not 0. Fields ending in Usd are US dollars and the same name without it is in the organization currency (currency.code), all at one exchange rate. A null service is spend the breakdown does not attribute. costBases, only in closed months, has the FOCUS billed, effective, list and contracted cost in the invoice currency of each account. It is not the accounting close: it does not say whether the month is locked. Requires the reports:read scope and the Pro plan or above.',
+    inputSchema: objectWith({ month: { type: 'string', description: 'Month as YYYY-MM, the current one or any of the previous eleven.' }, clientId: CLIENT_ID }),
+    argsSchema: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional(), clientId: z.string().min(1).optional() }),
+    handler: async (args, config) => apiGet('/v1/reports/month-close', args, config),
+  }),
+  defineTool({
+    name: 'get_commitments',
+    description:
+      'Get how well the purchased commitments are used in a month: AWS Savings Plans and reservations, Azure reservations and savings plans and Google Cloud committed use discounts, with utilization, coverage, unused cost, net savings, payback and end date. Amounts are in the currency of each account (accounts[].currency) and are never converted; totals has one row per currency, so do not add rows of different currencies; a row with a null currency is accounts whose invoice does not say it. A null figure means the cloud does not give it, never zero. expiring lists what ends within 90 days, soonest first. accounts[].status says why an account has no figures: via_payer means its commitments are listed under the payer account, not_read or month_not_read that they have not been read, no_focus that it has no FOCUS export, no_commitments that it has none. inventory lists what is active in Azure or Google Cloud at the last scan, whatever the month. Read only: it does not recommend or buy anything. Requires the reports:read scope, also savings:read, and the Pro plan or above.',
+    inputSchema: objectWith({ month: { type: 'string', description: 'Month as YYYY-MM, the current one or any of the previous eleven.' }, clientId: CLIENT_ID }),
+    argsSchema: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional(), clientId: z.string().min(1).optional() }),
+    handler: async (args, config) => apiGet('/v1/reports/commitments', args, config),
+  }),
+  defineTool({
     name: 'list_alerts',
     description:
       'List the most recent alerts raised by the platform (cost, security, monitoring), newest first. Requires the alerts:read scope.',

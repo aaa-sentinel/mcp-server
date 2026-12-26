@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son ciento una, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(101)
+  it('son ciento cuatro, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(104)
   })
 
   it('cada nombre es único', () => {
@@ -68,6 +68,10 @@ describe('herramientas de seguridad y de informes', () => {
     ['list_finops_reviews', {}, '/v1/finops/reviews'],
     ['get_finops_review', { reviewId: 'anomalies_2026-W51' }, '/v1/finops/reviews/anomalies_2026-W51'],
     ['list_cost_risks', {}, '/v1/finops/risks'],
+    ['explore_costs', {}, '/v1/reports/explorer'],
+    ['explore_costs', { window: 14, groupBy: 'account', service: 'Amazon S3', groupDaily: true }, '/v1/reports/explorer?window=14&groupBy=account&service=Amazon+S3&groupDaily=true'],
+    ['get_month_close', { month: '2026-11', clientId: 'c1' }, '/v1/reports/month-close?month=2026-11&clientId=c1'],
+    ['get_commitments', { month: '2026-11' }, '/v1/reports/commitments?month=2026-11'],
     ['get_rule_thresholds', {}, '/v1/rules/thresholds'],
     ['get_rule_thresholds', { clientId: 'cl 1' }, '/v1/rules/thresholds?clientId=cl+1'],
     ['get_finops_year_goals', { year: '2026' }, '/v1/finops/goals/2026'],
