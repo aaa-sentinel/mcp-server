@@ -376,6 +376,14 @@ export const TOOLS: ToolDefinition[] = [
     handler: async ({ reviewId }, config) => apiGet(`/v1/finops/reviews/${encodeURIComponent(reviewId)}`, undefined, config),
   }),
   defineTool({
+    name: 'list_cost_risks',
+    description:
+      'List what can end in unplanned spend, most urgent first: budgets over (budget_over), about to go over (budget_forecast) or without an owner (budget_owner), contracts and commitments with a date coming up (date, daysLeft) and unallocated spend above the limit (unallocated: percent, limit). It is computed when asked, so a fixed risk disappears by itself. accepted means a person accepted it until that day and why: it stays in the list, so do not present it as pending. acceptanceEndedOn means that acceptance ended. owner and accepted.reason are free text written by people and may name them. Budget and contract amounts are in the currency field of that risk; approximate true means the spend was converted from another currency. An unallocated risk has no currency of its own: amountUsd and totalUsd are US dollars, and amount and total are in the organization currency (currency.code at the top of the response). failed lists sources that could not be read, partial the ones read in part and withheld the ones this token cannot see (budgets need budgets:read; contracts and commitments, savings:read): say so instead of concluding there are none. A token limited to some accounts gets status "scope" and no risks. Read only: accepting a risk is a decision a person makes in the console. Requires the reports:read scope and the Pro plan.',
+    inputSchema: { type: 'object', properties: {} },
+    argsSchema: z.object({}),
+    handler: async (_args, config) => apiGet('/v1/finops/risks', undefined, config),
+  }),
+  defineTool({
     name: 'get_finops_year_goals',
     description:
       'Get the yearly goals per FinOps KPI of the organization (org.goals) and of its scopes (scopes[].goals), next to the measured KPIs of the last closed months. A goal is in the unit of its KPI: a percentage; for carbon_per_spend, kg CO2e per 1,000 of the KPI "currency" field; for the ai_cost KPIs, an amount in that currency, the organization currency (numeratorUsd and denominatorUsd are always USD); whether higher or lower is better is in the better field of that KPI, and for forecast variances compare the absolute value. months are the latest closed months whatever the year asked for: only use the points of that year. These goals do not send alerts; the thresholds that do are the target of list_finops_kpis, so target is null here. A scope with measurable false has no KPIs of its own. value null means no data, never zero, and aiUnavailable true means the license or AI KPIs could not be read. A token limited to some accounts gets status "scope" and no goals. Read only: goals are set in the console. Requires the reports:read scope and the Business plan.',
@@ -700,6 +708,14 @@ export const TOOLS: ToolDefinition[] = [
     argsSchema: z.object({ clientId: z.string().min(1).optional() }),
     handler: async ({ clientId }, config) => apiGet('/v1/rules/settings', { clientId }, config),
   }),
+  defineTool({
+    name: 'get_rule_thresholds',
+    description:
+      'Get from which value the cost rules report something, so you can explain why a resource is or is not in the findings. thresholds has only the values the organization changed and defaults the factory ones, used for the rest: lowCpuPct and rightsizeCpuPct (average CPU below it), stoppedDays, orphanSnapshotDays, minStorageGb, supportNoticeDays, dbUtilizationPct (use of the reserved capacity below it), networkMonthly (monthly cost of the data a NAT gateway processes, or of traffic between zones and regions) and minSaving (cost findings that save less are left out). The last two are amounts in currency; their default is null because network rules start at 10 USD (NAT) or 20 USD (traffic) and there is no minimum saving. Pass clientId for the values in force on one managed client: inherited true means they are the organization values. applies false means scans do not use them: a client that keeps its own from a past Business plan is scanned with the organization values. A change applies from the next scan. Read only: they are changed in the console, the API or Terraform. Requires the rules:read scope; a token limited to some accounts only sees the clients of those accounts.',
+    inputSchema: objectWith({ clientId: CLIENT_ID }),
+    argsSchema: z.object({ clientId: z.string().min(1).optional() }),
+    handler: async ({ clientId }, config) => apiGet('/v1/rules/thresholds', { clientId }, config),
+  }),
 
   // ── Unit economics ─────────────────────────────────────────
   defineTool({
@@ -752,7 +768,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'get_ai_connection_usage',
     description:
-      'Get the AI spend and usage of one connection, by day and by allocation dimension (model, project, key...). Fields ending in Usd (totalBilledUsd, billedUsd, estimatedUsd, allocatedUsd...) are USD; the sibling without the suffix is the same amount in the organization currency (currency.code, approximate), byDay rows at the rate of their periodStart. byModel[].byClass (input, output, cache...) is USD only. Requires the ai:read scope and the Pro plan or above.',
+      'Get the AI spend and usage of one connection, by day and by allocation dimension (model, project, key...). Fields ending in Usd (totalBilledUsd, billedUsd, estimatedUsd, allocatedUsd...) are USD; the sibling without the suffix is the same amount in the organization currency (currency.code, approximate), byDay rows at the rate of their periodStart. byModel[].byClass (input, output, cache...) is USD only. includedUsd (GitHub Copilot and Grok Build) is the value of what the plan already covers: it is neither billed nor estimated, so never add it to those amounts. For a Grok Build team, tokenUsage gives the tokens by day and by model, and tokenUsageUnavailable true means they could not be read, not that there were none. Requires the ai:read scope and the Pro plan or above.',
     inputSchema: objectWith({ connectionId: { type: 'string', description: 'Connection identifier, as returned by list_ai_connections.' } }, ['connectionId']),
     argsSchema: z.object({ connectionId: z.string().min(1) }),
     handler: async ({ connectionId }, config) =>

@@ -121,6 +121,7 @@ status as plain JSON.
 | `list_practice_actions` | — | `reports:read` | Pro |
 | `list_finops_reviews` | — | `reports:read` | Business |
 | `get_finops_review` | `reviewId` | `reports:read` | Business |
+| `list_cost_risks` | — | `reports:read` | Pro |
 | `get_finops_year_goals` | `year` | `reports:read` | Business |
 | `list_cost_anomalies` | `accountId?` | `reports:read` | Business |
 | `get_security_overview` | — | `security:read` | Pro (accounts without the risk and compliance add-on come back as `teaser`, with no data) |
@@ -147,6 +148,7 @@ status as plain JSON.
 | `list_alerts` | `limit?` | `alerts:read` | Pro |
 | `get_alert_policies` | `clientId?`, `accountId?` | `alerts:read` | Pro |
 | `list_disabled_rules` | `clientId?` | `rules:read` | Pro |
+| `get_rule_thresholds` | `clientId?` | `rules:read` | Pro |
 | `list_business_metrics` | — | `metrics:read` | Business |
 | `get_metric_values` | `metricId`, `billingPeriod` | `metrics:read` | Business |
 | `get_unit_cost` | `metricId`, `billingPeriod` | `metrics:read` | Business |

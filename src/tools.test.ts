@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son noventa y nueve, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(99)
+  it('son ciento una, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(101)
   })
 
   it('cada nombre es único', () => {
@@ -67,6 +67,9 @@ describe('herramientas de seguridad y de informes', () => {
     ['list_practice_actions', {}, '/v1/finops/practice-actions'],
     ['list_finops_reviews', {}, '/v1/finops/reviews'],
     ['get_finops_review', { reviewId: 'anomalies_2026-W51' }, '/v1/finops/reviews/anomalies_2026-W51'],
+    ['list_cost_risks', {}, '/v1/finops/risks'],
+    ['get_rule_thresholds', {}, '/v1/rules/thresholds'],
+    ['get_rule_thresholds', { clientId: 'cl 1' }, '/v1/rules/thresholds?clientId=cl+1'],
     ['get_finops_year_goals', { year: '2026' }, '/v1/finops/goals/2026'],
     ['get_technology_costs', {}, '/v1/finops/cost-sources/summary'],
     ['get_carbon_emissions', {}, '/v1/finops/emissions'],
