@@ -18,7 +18,7 @@ import type { McpClientConfig } from './api-client.js'
 import { ApiError } from './api-client.js'
 
 export const SERVER_NAME = 'aaa-sentinel-mcp'
-export const SERVER_VERSION = '0.53.1'
+export const SERVER_VERSION = '0.53.2'
 
 /**
  * Versiones del protocolo que este servidor implementa de verdad, la preferida primero.
