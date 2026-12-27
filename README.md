@@ -220,6 +220,7 @@ status as plain JSON.
 | `list_region_exceptions` | — | `policies:read` | Pro |
 | `get_region_compliance` | — | `policies:read` | Pro |
 | `list_finops_scopes` | — | `allocation:read` | Business |
+| `get_scope_costs` | `months?`, `scopeId?` | `reports:read` | Business |
 | `get_allocation_rules` | — | `allocation:read` | Business |
 
 In `list_savings`, `type` is one of `compute`, `storage`, `network`, `database`, `serverless`,

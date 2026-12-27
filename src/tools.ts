@@ -1287,10 +1287,24 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'list_finops_scopes',
     description:
-      'List the scopes the organization defined to follow its spend: each one is some accounts (accountIds null means every account, also those connected later) and at most one filter, by the values of an allocation tag key, by teams or by services (filter null means all the cost of those accounts), or whole technology categories across the organization (filter type technology: public_cloud, ai, saas, data_center, data_cloud_platforms). kind is product, cost_center, environment or custom; monthlyBudget, when set, is compared with each closed month in the currency it was set in. Definitions only, without cost. Changing scopes stays in the console, the API or Terraform. Requires the allocation:read scope (owner only) and a token that sees the whole organization; scopes and rules are only created on the Business plan.',
+      'List the scopes the organization defined to follow its spend: each one is some accounts (accountIds null means every account, also those connected later) and at most one filter, by the values of an allocation tag key, by teams or by services (filter null means all the cost of those accounts), or whole technology categories across the organization (filter type technology: public_cloud, ai, saas, data_center, data_cloud_platforms). kind is product, cost_center, environment or custom; monthlyBudget, when set, is compared with each closed month in the currency it was set in. Definitions only, without cost: get_scope_costs has what each one cost. Changing scopes stays in the console, the API or Terraform. Requires the allocation:read scope (owner only) and a token that sees the whole organization; scopes and rules are only created on the Business plan.',
     inputSchema: objectWith({}, []),
     argsSchema: z.object({}),
     handler: async (_args, config) => apiGet('/v1/finops/scopes', undefined, config),
+  }),
+  defineTool({
+    name: 'get_scope_costs',
+    description:
+      'Get what each FinOps scope of the organization (product, cost center, environment or custom) cost in the last closed months, oldest first, next to the carbon emissions of the same accounts. Without scopeId, all scopes; list_finops_scopes has their definitions. Costs are billed cost from FOCUS data in the response "currency", converted at the closing rate of each month and approximate. cost null means no account or source of the scope has data that month, never zero; when excluded is not empty or sourcesMissing is above zero the figure is partial, so say what is missing. Never add scopes together: two scopes can include the same spend. monthlyBudget is per month and in its own currency: compare it with one month, not with the sum, and it is absent for a token limited to some accounts. savings is the commitment discount of the Azure accounts of the scope only, with null amounts when none of them has data. emissions are kgCO2e: locationKg and marketKg are two methods for the same emissions, never add or compare them, and locationAccountsMissing or marketAccountsMissing above zero means that figure is partial. emissionsStatus says why a scope has none: filter (scopes by tag, team or service, because clouds publish emissions by account), technology (no public cloud in the scope) or unavailable (could not be read now); cloud_only means the cost also includes spend the emissions do not cover, so do not divide one by the other. Clouds publish a month weeks after it ends. A token limited to some accounts gets only their cost and emissions. Read only. Requires the reports:read scope and the Business plan.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        months: { type: 'integer', minimum: 1, maximum: 12, description: 'Closed months to return (optional; default 6).' },
+        scopeId: { type: 'string', description: 'Only this scope, by its id (optional).' },
+      },
+    },
+    argsSchema: z.object({ months: z.number().int().min(1).max(12).optional(), scopeId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/).optional() }),
+    handler: async ({ months, scopeId }, config) => apiGet('/v1/finops/scopes/costs', { months: asText(months), scopeId }, config),
   }),
   defineTool({
     name: 'get_allocation_rules',

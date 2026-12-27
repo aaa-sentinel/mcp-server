@@ -26,8 +26,8 @@ beforeEach(() => {
 })
 
 describe('TOOLS', () => {
-  it('son ciento cuatro, todas de sólo lectura', () => {
-    expect(TOOLS).toHaveLength(104)
+  it('son ciento cinco, todas de sólo lectura', () => {
+    expect(TOOLS).toHaveLength(105)
   })
 
   it('cada nombre es único', () => {
@@ -77,6 +77,8 @@ describe('herramientas de seguridad y de informes', () => {
     ['get_finops_year_goals', { year: '2026' }, '/v1/finops/goals/2026'],
     ['get_technology_costs', {}, '/v1/finops/cost-sources/summary'],
     ['get_carbon_emissions', {}, '/v1/finops/emissions'],
+    ['get_scope_costs', {}, '/v1/finops/scopes/costs'],
+    ['get_scope_costs', { months: 3, scopeId: 'tienda' }, '/v1/finops/scopes/costs?months=3&scopeId=tienda'],
     ['get_carbon_emissions', { method: 'market', month: '2026-11' }, '/v1/finops/emissions?method=market&month=2026-11'],
     ['compare_workload_placement', { vcpus: 4, memoryGib: 16, os: 'linux', provider: 'aws', type: 'm6i.xlarge' }, '/v1/finops/placement?vcpus=4&memoryGib=16&os=linux&provider=aws&type=m6i.xlarge'],
     ['get_invoice_reconciliation', { period: '2026-11' }, '/v1/finops/invoices?period=2026-11'],
