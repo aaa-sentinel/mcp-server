@@ -134,6 +134,7 @@ status as plain JSON.
 | `get_technology_costs` | — | `reports:read` | Business |
 | `get_carbon_emissions` | `method?`, `month?` | `reports:read` | Pro |
 | `compare_workload_placement` | `vcpus?`, `memoryGib?`, `count?`, `os?`, `hours?`, `diskGb?`, `provider?`, `type?`, `dbEngine?`, `dbVcpus?`, `dbMemoryGib?`, `dbType?` | `reports:read` | Pro |
+| `list_placement_decisions` | — | `reports:read` | Pro |
 | `list_saas_contracts` | — | `savings:read` | Pro |
 | `list_finops_assessments` | — | `reports:read` | Pro |
 | `list_practice_actions` | — | `reports:read` | Pro |

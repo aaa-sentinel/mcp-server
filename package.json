@@ -1,6 +1,6 @@
 {
   "name": "@aaa-sentinel/mcp-server",
-  "version": "0.54.0",
+  "version": "0.55.0",
   "mcpName": "com.aaa-sentinel/mcp-server",
   "description": "Ask Claude, Cursor or VS Code about your actual AWS, Azure and Google Cloud costs. Read-only MCP server for AAA Sentinel: spend, savings, forecasts, security posture, AI spend, uptime monitoring and managed clients",
   "license": "MIT",
